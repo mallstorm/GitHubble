@@ -152,15 +152,5 @@ public final class ArtifactVerifier {
         return out.toByteArray();
     }
 
-    static String sha256(File f) throws Exception {
-        MessageDigest d = MessageDigest.getInstance("SHA-256");
-        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
-            byte[] buf = new byte[64 * 1024];
-            int n;
-            while ((n = in.read(buf)) != -1) d.update(buf, 0, n);
-        }
-        StringBuilder sb = new StringBuilder();
-        for (byte b : d.digest()) sb.append(String.format("%02x", b & 255));
-        return sb.toString();
-    }
+    static String sha256(File f) throws Exception { return app.githubble.mobile.util.Hashes.sha256(f); }
 }

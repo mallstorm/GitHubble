@@ -303,11 +303,7 @@ public final class CommitDetailScreen {
         b.setStroke(dp(1),border);
         return b;
     }
-    private int mix(int a,int b,float t){
-        return Color.rgb((int)(Color.red(a)*(1-t)+Color.red(b)*t),
-                (int)(Color.green(a)*(1-t)+Color.green(b)*t),
-                (int)(Color.blue(a)*(1-t)+Color.blue(b)*t));
-    }
+    private int mix(int a,int b,float t){return app.githubble.mobile.util.Colors.mix(a,b,t);}
     private int dp(int value){
         return (int)(value*activity.getResources().getDisplayMetrics().density+.5f);
     }

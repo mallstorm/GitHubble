@@ -194,13 +194,7 @@ public final class DictationClient {
     }
 
     private static byte[] readAll(InputStream in) throws IOException {
-        try (InputStream source = in) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int n;
-            while ((n = source.read(buffer)) > 0) out.write(buffer, 0, n);
-            return out.toByteArray();
-        }
+        try (InputStream source = in) { return app.githubble.mobile.util.Streams.readBytes(source); }
     }
 
     static String friendly(int code, String body) {

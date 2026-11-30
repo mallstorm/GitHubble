@@ -571,10 +571,7 @@ object ProjectIndexRegistry {
         else -> 3
     }
 
-    private fun sha256(text: String): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest(text.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+    private fun sha256(text: String): String = app.githubble.mobile.util.Hashes.sha256(text)
 
     private fun parseSymbols(path: String, text: String): List<WorkspaceSymbol> {
         val ext = path.substringAfterLast('.', "").lowercase()

@@ -126,6 +126,5 @@ public final class GitAgentUi {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(44),weight);lp.setMargins(dp(2),dp(4),dp(2),dp(8));
         row.addView(button,lp);if(available)button.setOnClickListener(v->action.run());return button;
     }
-    private static int blend(int a,int b,float f){return Color.rgb((int)(Color.red(a)*(1-f)+Color.red(b)*f),
-            (int)(Color.green(a)*(1-f)+Color.green(b)*f),(int)(Color.blue(a)*(1-f)+Color.blue(b)*f));}
+    private static int blend(int a,int b,float f){return app.githubble.mobile.util.Colors.blend(a,b,f);}
 }

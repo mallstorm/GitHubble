@@ -799,13 +799,7 @@ public class MainActivity extends Activity {
         return g;
     }
 
-    int blend(int base, int accent, float amount) {
-        amount = Math.max(0f, Math.min(1f, amount));
-        int r = (int)(Color.red(base) * (1f-amount) + Color.red(accent) * amount);
-        int g = (int)(Color.green(base) * (1f-amount) + Color.green(accent) * amount);
-        int b = (int)(Color.blue(base) * (1f-amount) + Color.blue(accent) * amount);
-        return Color.rgb(r,g,b);
-    }
+    int blend(int base, int accent, float amount){return app.githubble.mobile.util.Colors.blend(base,accent,amount);}
 
     int dp(int n) { return (int)(n * getResources().getDisplayMetrics().density + .5f); }
     private boolean isLargeText(){return getResources().getConfiguration().fontScale>=1.25f;}
@@ -5653,8 +5647,7 @@ public class MainActivity extends Activity {
             if(isSignedIn()){
                 if(starred!=null)repoActionCard(actions,R.drawable.ic_star,starred?"★ Убрать звезду":"☆ Поставить звезду","GitHub Stars",()->toggleRepositoryStar(full,starred));
                 else repoActionCard(actions,R.drawable.ic_star,"Звезда недоступна","Проверьте права",()->toast("Проверьте сеть и разрешения GitHub"));
-                repoActionCard(actions,R.drawable.ic_settings,"Настройки","Секреты, окружения, ключи",()->navigate(()->repoSettings.hub(full)));
-                repoActionCard(actions,R.drawable.ic_settings,"Управление","Загрузка, Git, видимость",()->navigate(()->showRepositoryAdmin(full,r)));
+                repoActionCard(actions,R.drawable.ic_settings,"Настройки","Управление, безопасность, Actions",()->navigate(()->repoSettings.hub(full)));
             }
             repoActionCard(actions,R.drawable.ic_repository,"Mirror Manager","Копия на другом аккаунте",()->navigate(()->showMirrorManager(full)));
             if(isSignedIn())
@@ -11402,7 +11395,7 @@ public class MainActivity extends Activity {
     private JSONArray getArray(String url)throws Exception{return api.getArray(url);}
     private String getText(String url)throws Exception{return api.getText(url);}
     private JSONObject getJson(String url)throws Exception{return api.getJson(url);}
-    private static String readAll(InputStream in)throws Exception{ByteArrayOutputStream o=new ByteArrayOutputStream();byte[] b=new byte[8192];int n;while((n=in.read(b))>0)o.write(b,0,n);return o.toString("UTF-8");}
+    private static String readAll(InputStream in)throws Exception{return app.githubble.mobile.util.Streams.readString(in);}
     private static String limit(String s,int n){return s.length()>n?s.substring(0,n)+"\n…":s;}
     void errorDialog(String title,String message){new SheetDialog.Builder(this).setTitle(title).setMessage(message==null?"Неизвестная ошибка":message).setPositiveButton("ОК",null).show();}
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}

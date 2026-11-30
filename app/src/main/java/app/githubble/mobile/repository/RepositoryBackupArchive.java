@@ -85,12 +85,7 @@ public final class RepositoryBackupArchive {
         }
     }
 
-    static String sha256(byte[] bytes) throws Exception {
-        byte[] digest=MessageDigest.getInstance("SHA-256").digest(bytes);
-        StringBuilder str=new StringBuilder();
-        for(byte b:digest)str.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
-        return str.toString();
-    }
+    static String sha256(byte[] bytes) throws Exception { return app.githubble.mobile.util.Hashes.sha256(bytes); }
 
     static String file(String section) {
         for(String allowed:SECTIONS)if(allowed.equals(section))return section+".json";

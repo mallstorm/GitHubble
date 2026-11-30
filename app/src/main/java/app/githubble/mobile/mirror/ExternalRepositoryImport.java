@@ -132,7 +132,7 @@ public final class ExternalRepositoryImport {
         MirrorPolicy.requireName(name);
     }
 
-    private static void requireBranch(String branch) {
+    static void requireBranch(String branch) {
         if (branch == null || !branch.matches("[A-Za-z0-9_./-]{1,250}")
                 || branch.contains("..") || branch.startsWith("/") || branch.endsWith("/"))
             throw new IllegalArgumentException("Неподдерживаемое имя основной ветки");

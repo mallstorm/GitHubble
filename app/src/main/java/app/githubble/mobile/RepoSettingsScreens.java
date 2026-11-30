@@ -38,7 +38,7 @@ final class RepoSettingsScreens {
         a.sectionTitle("Общие", null);
         GridLayout general = new GridLayout(a); general.setColumnCount(a.adaptiveColumns(2));
         a.addAction(general, "Общие: описание, темы, слияние", () -> a.navigate(() -> rest.general(full)));
-        a.addAction(general, "Имя, видимость, удаление", () -> a.navigate(() -> a.openRepositoryAdmin(full)));
+        a.addAction(general, "Управление: загрузка, Git, видимость", () -> a.navigate(() -> a.openRepositoryAdmin(full)));
         a.addAction(general, "Доступ · Collaborators", () -> a.navigate(() -> code.collaborators(full)));
         a.addAction(general, "Branches и Rulesets", () -> a.navigate(() -> code.branches(full)));
         a.addAction(general, "Копировать настройки из…", () -> a.navigate(() -> copy.show(full)));
@@ -58,7 +58,6 @@ final class RepoSettingsScreens {
         GridLayout automation = new GridLayout(a); automation.setColumnCount(a.adaptiveColumns(2));
         a.addAction(automation, "Actions: запуски и кэши", () -> a.navigate(() -> more.actions(full)));
         a.addAction(automation, "Actions: общие", () -> a.navigate(() -> code.actionsGeneral(full)));
-        a.addAction(automation, "Actions: хранилище", () -> a.navigate(() -> a.openActionsStorage(full)));
         a.addAction(automation, "Environments", () -> a.navigate(() -> a.actionsSecretsScreen().environments(full)));
         a.addAction(automation, "Релизы и теги", () -> a.navigate(() -> ops.releases(full)));
         a.addAction(automation, "Деплои на одобрение", () -> a.navigate(() -> ops.deployments(full)));
@@ -69,12 +68,11 @@ final class RepoSettingsScreens {
         GridLayout security = new GridLayout(a); security.setColumnCount(a.adaptiveColumns(2));
         a.addAction(security, "Code security и оповещения", () -> a.navigate(() -> rest.security(full)));
         a.addAction(security, "Deploy keys", () -> a.navigate(() -> deployKeys(full)));
-        a.addAction(security, "Secrets · Actions", () -> a.navigate(() -> a.actionsSecretsScreen().settings(full, 0)));
         a.addAction(security, "Variables · Actions", () -> a.navigate(() -> a.actionsSecretsScreen().settings(full, 1)));
         a.addAction(security, "Secrets · Dependabot", () -> a.navigate(() -> a.actionsSecretsScreen().settings(full, 2)));
         a.addAction(security, "Secrets · Codespaces", () -> a.navigate(() -> a.actionsSecretsScreen().settings(full, 3)));
         a.content.addView(security);
-        TextView note = a.text("Всё, что есть на сайте в Settings → Secrets and variables и Environments, выполняется здесь напрямую через GitHub API. Для приватных репозиториев нужны права администратора.", 12, false);
+        TextView note = a.text("Всё, что есть на сайте в Settings → Secrets and variables и Environments, выполняется здесь напрямую через GitHub API. Для приватных репозиториев нужны права администратора. Сборки, артефакты и секреты Actions открываются плитками на экране репозитория.", 12, false);
         note.setTextColor(a.MUTED); a.card(note);
     }
 

@@ -141,17 +141,7 @@ public final class WorkspaceChangeReview {
         }
     }
 
-    private static String sha256(String text)throws Exception{
-        byte[] digest=MessageDigest.getInstance("SHA-256")
-            .digest(text.getBytes(StandardCharsets.UTF_8));
-        StringBuilder result=new StringBuilder(64);
-        for(byte b:digest)result.append(String.format(Locale.ROOT,"%02x",b&255));
-        return result.toString();
-    }
-    private static boolean containsCredential(String source){
-        return source.matches("(?s).*(?:-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"
-            +"|github_pat_[A-Za-z0-9_]{10,}|gh[pousr]_[A-Za-z0-9_]{18,}"
-            +"|sk-[A-Za-z0-9_-]{32,}).*");
-    }
+    private static String sha256(String text)throws Exception{return app.githubble.mobile.util.Hashes.sha256(text);}
+    private static boolean containsCredential(String source){return RepositoryWorkspaceImporter.containsCredential(source);}
 }
 

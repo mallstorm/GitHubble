@@ -274,12 +274,7 @@ public final class AgentMarkdownView {
     return out;
   }
 
-  private int mix(int a, int b, float w) {
-    int r = (int) (Color.red(a) * (1 - w) + Color.red(b) * w);
-    int g = (int) (Color.green(a) * (1 - w) + Color.green(b) * w);
-    int bl = (int) (Color.blue(a) * (1 - w) + Color.blue(b) * w);
-    return Color.rgb(r, g, bl);
-  }
+  private int mix(int a, int b, float w){return app.githubble.mobile.util.Colors.mix(a,b,w);}
 
   private void table(LinearLayout parent, Node table) {
     final List<TableRow> rows = new ArrayList<>();

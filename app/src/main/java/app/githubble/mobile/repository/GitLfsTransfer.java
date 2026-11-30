@@ -64,12 +64,7 @@ public final class GitLfsTransfer {
                 .startsWith("version https://git-lfs.github.com/spec/v1");
     }
 
-    static String sha256(byte[] data) throws Exception {
-        byte[] digest = MessageDigest.getInstance("SHA-256").digest(data);
-        StringBuilder out = new StringBuilder();
-        for (byte b : digest) out.append(String.format(Locale.ROOT, "%02x", b & 255));
-        return out.toString();
-    }
+    static String sha256(byte[] data) throws Exception { return app.githubble.mobile.util.Hashes.sha256(data); }
 
     private static String endpoint(String repo) {
         return "https://github.com/" + repo + ".git/info/lfs/objects/batch";
