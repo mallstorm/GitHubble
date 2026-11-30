@@ -584,7 +584,41 @@ public class MainActivity extends Activity {
         goBack();
     }
 
+    /** Accent of the repository whose screens are open; 0 on every other screen. */
+    int repoAccent = 0;
+
+    void setRepoAccent(String full) {
+        repoAccent = full != null && full.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+                ? app.githubble.mobile.ui.LanguageColors.accent(full, GREEN) : 0;
+    }
+
+    int accentOr(int fallback) { return repoAccent != 0 ? repoAccent : fallback; }
+
+    /** Card background tinted like the repository list tiles: accent glow in the corner, accent hairline. */
+    GradientDrawable accentBg(int accent, int radius, float strength) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{blend(CARD, accent, strength), blend(CARD, accent, strength * .24f), CARD});
+        g.setCornerRadius(dp(app.githubble.mobile.ui.DesignSystem.radius(radius)));
+        g.setStroke(dp(1), blend(BORDER, accent, .30f));
+        return g;
+    }
+
+    GradientDrawable accentBadge(int accent, int radius) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{blend(accent, Color.WHITE, .12f), blend(accent, Color.BLACK, .28f)});
+        g.setCornerRadius(dp(radius));
+        return g;
+    }
+
+    /** Readable text colour for a label on an accent-tinted surface. */
+    int accentInk(int accent) { return blend(accent, TEXT, .38f); }
+
+    private int[] tones() {
+        return new int[]{accentOr(GREEN), 0xFF3178C6, 0xFF4E9B70, 0xFF7755CC, 0xFFC27A38, 0xFF159E97, 0xFFE8683F, 0xFFB8892B};
+    }
+
     void shell(String title, boolean showSearchAction) {
+        repoAccent = 0;
         if(voiceRecognizer!=null||voiceRecorder!=null)cancelVoiceInput();
         // Discard old account-inventory callbacks on ANY screen transition.
         accountInventoryCancelled.set(true);
@@ -746,7 +780,12 @@ public class MainActivity extends Activity {
     Button button(String s) {
         Button b = new Button(this);
         b.setText(s); b.setAllCaps(false); b.setTextSize(14); b.setTextColor(Color.WHITE);
-        b.setBackground(round(GREEN, 14, GREEN, 0));
+        if (repoAccent != 0) {
+            GradientDrawable fill = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{blend(repoAccent, Color.WHITE, .06f), blend(repoAccent, Color.BLACK, .24f)});
+            fill.setCornerRadius(dp(app.githubble.mobile.ui.DesignSystem.radius(14)));
+            b.setBackground(fill);
+        } else b.setBackground(round(GREEN, 14, GREEN, 0));
         b.setPadding(dp(14), dp(8), dp(14), dp(8));
         b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setContentDescription(s);
         b.setStateListAnimator(null);
@@ -776,7 +815,9 @@ public class MainActivity extends Activity {
     void sectionTitle(String title, String subtitle) {
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(0, dp(content.getChildCount() > 0 ? 6 : 0), 0, dp(subtitle != null ? 4 : 0));
-        TextView t = text(title, 18, true); t.setMinHeight(dp(36)); t.setGravity(Gravity.CENTER_VERTICAL); box.addView(t);
+        TextView t = text(title, 18, true); t.setMinHeight(dp(36)); t.setGravity(Gravity.CENTER_VERTICAL);
+        if (repoAccent != 0) t.setTextColor(blend(repoAccent, TEXT, .30f));
+        box.addView(t);
         if (subtitle != null && !subtitle.isEmpty()) { TextView s = text(subtitle, 12, false); s.setTextColor(MUTED); box.addView(s); }
         content.addView(box, new LinearLayout.LayoutParams(-1, -2));
     }
@@ -785,7 +826,7 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(16), dp(14), dp(16), dp(14));
-        box.setBackground(round(CARD, 18, BORDER, 1));
+        box.setBackground(repoAccent != 0 ? accentBg(repoAccent, 18, .07f) : round(CARD, 18, BORDER, 1));
         
         box.addView(v);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
@@ -4310,8 +4351,14 @@ public class MainActivity extends Activity {
             tab.setAllCaps(false);
             tab.setPadding(dp(6),0,dp(6),0);
             boolean active=selected==i;
-            tab.setTextColor(active?Color.WHITE:GREEN);
-            tab.setBackground(round(active?GREEN:CARD,13,active?GREEN:BORDER,active?0:1));
+            int tone=tones()[(i*2)%8];
+            if(repoAccent!=0){
+                tab.setTextColor(active?Color.WHITE:accentInk(tone));
+                tab.setBackground(active?accentBadge(tone,13):accentBg(tone,13,.15f));
+            }else{
+                tab.setTextColor(active?Color.WHITE:GREEN);
+                tab.setBackground(round(active?GREEN:CARD,13,active?GREEN:BORDER,active?0:1));
+            }
             tab.setContentDescription(names[i]+(active?", открытый раздел":""));
             tab.setOnClickListener(v->{
                 if(selected==position)return;
@@ -5459,12 +5506,15 @@ public class MainActivity extends Activity {
         String name=full.contains("/")?full.substring(full.indexOf('/')+1):full;
         String owner=full.contains("/")?full.substring(0,full.indexOf('/')):full;
         rememberRepoPrivacy(full,repo.optBoolean("private",false));translationRepo=full;
+        app.githubble.mobile.ui.LanguageColors.remember(full,language);
+        setRepoAccent(full);
+        final int accent=accentOr(GREEN);
         LinearLayout hero=new LinearLayout(this);hero.setOrientation(LinearLayout.VERTICAL);
         hero.setPadding(dp(14),dp(12),dp(14),dp(12));
-        hero.setBackground(round(CARD,12,BORDER,1));
+        hero.setBackground(accentBg(accent,16,.17f));
         LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView mark=imageIcon(R.drawable.ic_repository,GREEN,12);
-        mark.setBackground(round(blend(CARD,GREEN,0.10f),10,Color.TRANSPARENT,0));
+        ImageView mark=imageIcon(R.drawable.ic_repository,Color.WHITE,12);
+        mark.setBackground(accentBadge(accent,12));
         head.addView(mark,new LinearLayout.LayoutParams(dp(44),dp(44)));
         LinearLayout names=new LinearLayout(this);names.setOrientation(LinearLayout.VERTICAL);
         names.setPadding(dp(8),0,dp(4),0);
@@ -5473,9 +5523,9 @@ public class MainActivity extends Activity {
         names.addView(ownerText);names.addView(title);
         head.addView(names,new LinearLayout.LayoutParams(0,-2,1));
         TextView access=text(repo.optBoolean("private",false)?"Private":"Public",10,true);
-        access.setTextColor(GREEN);access.setGravity(Gravity.CENTER);
+        access.setTextColor(accentInk(accent));access.setGravity(Gravity.CENTER);
         access.setPadding(dp(8),dp(3),dp(8),dp(3));
-        access.setBackground(round(blend(CARD,GREEN,0.09f),8,Color.TRANSPARENT,0));
+        access.setBackground(round(blend(CARD,accent,0.20f),10,Color.TRANSPARENT,0));
         head.addView(access);hero.addView(head);
         if(description!=null&&!description.trim().isEmpty()){
             TextView body=text(description,13,false);body.setTextColor(MUTED);
@@ -5484,38 +5534,39 @@ public class MainActivity extends Activity {
             app.githubble.mobile.ui.InlineTranslation heroTranslation=inlineTranslation("desc:"+full);heroTranslation.add(body,description);heroTranslation.bind(hero);
         }
         LinearLayout stats=new LinearLayout(this);stats.setPadding(0,dp(6),0,0);
-        repoMetric(stats,"★  "+stars,"Stars");repoMetric(stats,"⑂  "+forks,"Forks");
-        repoMetric(stats,"!  "+issues,"Issues");hero.addView(stats);
+        repoMetric(stats,"★  "+stars,"Stars",0xFFDD9F16);repoMetric(stats,"⑂  "+forks,"Forks",0xFF3178C6);
+        repoMetric(stats,"!  "+issues,"Issues",0xFF4E9B70);hero.addView(stats);
         LinearLayout details=new LinearLayout(this);details.setPadding(0,dp(8),0,0);
-        repoInfoPill(details,language==null||language.isEmpty()?"—":language);
-        repoInfoPill(details,"Лицензия "+license);
-        repoInfoPill(details,"Ветка: "+branch);hero.addView(details);
+        repoInfoPill(details,language==null||language.isEmpty()?"—":language,accent,0.22f);
+        repoInfoPill(details,"Лицензия "+license,0xFF3178C6,0.14f);
+        repoInfoPill(details,"Ветка: "+branch,0xFF4E9B70,0.16f);hero.addView(details);
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
         p.setMargins(0,0,0,dp(8));content.addView(hero,p);
     }
 
-    private void repoMetric(LinearLayout row,String value,String label){
+    private void repoMetric(LinearLayout row,String value,String label,int tone){
         LinearLayout chip=new LinearLayout(this);chip.setOrientation(LinearLayout.VERTICAL);
-        chip.setGravity(Gravity.CENTER);chip.setBackground(round(CARD,10,BORDER,1));
-        TextView v=text(value,13,true);v.setTextColor(GREEN);v.setGravity(Gravity.CENTER);
+        chip.setGravity(Gravity.CENTER);chip.setBackground(accentBg(tone,12,.16f));
+        TextView v=text(value,13,true);v.setTextColor(accentInk(tone));v.setGravity(Gravity.CENTER);
         TextView l=text(label,10,false);l.setTextColor(MUTED);l.setGravity(Gravity.CENTER);
         chip.addView(v);chip.addView(l);
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(52),1);
         p.setMargins(dp(3),0,dp(3),0);row.addView(chip,p);
     }
 
-    private void repoInfoPill(LinearLayout row,String value){
-        TextView p=text(value,10,true);p.setTextColor(MUTED);p.setGravity(Gravity.CENTER);
-        p.setMaxLines(2);p.setBackground(round(SUBTLE,10,Color.TRANSPARENT,0));
+    private void repoInfoPill(LinearLayout row,String value,int tone,float strength){
+        TextView p=text(value,10,true);p.setTextColor(accentInk(tone));p.setGravity(Gravity.CENTER);
+        p.setMaxLines(2);p.setBackground(round(blend(CARD,tone,strength),12,Color.TRANSPARENT,0));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(36),1);
         lp.setMargins(dp(3),0,dp(3),0);row.addView(p,lp);
     }
 
     private void repoActionCard(GridLayout grid,int icon,String title,String subtitle,Runnable action){
         boolean row=grid.getColumnCount()<3;
-        LinearLayout tile=new LinearLayout(this);tile.setBackground(round(CARD,12,BORDER,1));
-        ImageView image=imageIcon(icon,GREEN,10);
-        image.setBackground(round(blend(CARD,GREEN,0.09f),8,Color.TRANSPARENT,0));
+        int tone=tones()[grid.getChildCount()%8];
+        LinearLayout tile=new LinearLayout(this);tile.setBackground(accentBg(tone,14,.15f));
+        ImageView image=imageIcon(icon,Color.WHITE,10);
+        image.setBackground(accentBadge(tone,10));
         TextView name=text(title,row?13:12,true);name.setMaxLines(row?1:2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView detail=text(subtitle,10,false);detail.setTextColor(MUTED);detail.setMaxLines(1);detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
         GridLayout.LayoutParams p=new GridLayout.LayoutParams();
@@ -5538,11 +5589,13 @@ public class MainActivity extends Activity {
     }
 
     void repoSectionHeader(String full,String heading,String details,int icon){
+        setRepoAccent(full);
+        final int accent=accentOr(GREEN);
         LinearLayout panel=new LinearLayout(this);panel.setGravity(Gravity.CENTER_VERTICAL);
         panel.setPadding(dp(11),dp(10),dp(11),dp(10));
-        panel.setBackground(round(CARD,12,BORDER,1));
-        ImageView mark=imageIcon(icon,GREEN,10);
-        mark.setBackground(round(blend(CARD,GREEN,0.10f),10,Color.TRANSPARENT,0));
+        panel.setBackground(accentBg(accent,16,.17f));
+        ImageView mark=imageIcon(icon,Color.WHITE,10);
+        mark.setBackground(accentBadge(accent,12));
         panel.addView(mark,new LinearLayout.LayoutParams(dp(40),dp(40)));
         LinearLayout label=new LinearLayout(this);label.setOrientation(LinearLayout.VERTICAL);
         label.setPadding(dp(8),0,0,0);
@@ -5552,7 +5605,7 @@ public class MainActivity extends Activity {
         label.addView(t);label.addView(sub);
         panel.addView(label,new LinearLayout.LayoutParams(0,-2,1));
         if(full.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")){
-            TextView back=text("‹",23,true);back.setTextColor(GREEN);
+            TextView back=text("‹",23,true);back.setTextColor(accentInk(accent));
             back.setGravity(Gravity.CENTER);back.setContentDescription("Вернуться к репозиторию");
             back.setOnClickListener(v->navigate(()->showRepository(full)));
             panel.addView(back,new LinearLayout.LayoutParams(dp(34),dp(48)));
@@ -5584,9 +5637,7 @@ public class MainActivity extends Activity {
             content.addView(actionsHint,new LinearLayout.LayoutParams(-1,-2));
             sectionTitle("Основные разделы",null);
             GridLayout tabs=new GridLayout(this);tabs.setColumnCount(adaptiveColumns(3));
-            repoActionCard(tabs,R.drawable.ic_home,"Обзор","О проекте",()->navigate(()->showRepository(full)));
             repoActionCard(tabs,R.drawable.ic_repository,"Файлы","Код и структура",()->navigate(()->showRepositoryFiles(full,branch,"")));
-            repoActionCard(tabs,R.drawable.ic_repository,"README","Документация",()->navigate(()->showReadme(full,finalReadme)));
             repoActionCard(tabs,R.drawable.ic_issue,"Issues",issues+" открыто",()->navigate(()->showRepoIssues(full)));
             repoActionCard(tabs,R.drawable.ic_pull_request,"Pull Requests","Изменения",()->navigate(()->showRepoPulls(full)));
             repoActionCard(tabs,R.drawable.ic_discussion,"Обсуждения","Сообщество",()->navigate(()->showRepoDiscussions(full)));
@@ -7594,8 +7645,8 @@ public class MainActivity extends Activity {
 
     Button compactButton(String label){
         Button b=new Button(this){@Override public void setEnabled(boolean enabled){super.setEnabled(enabled);setAlpha(enabled?1f:.45f);}};
-        b.setText(label);b.setAllCaps(false);b.setTextSize(13);b.setTypeface(null,android.graphics.Typeface.BOLD);b.setTextColor(GREEN);
-        b.setBackground(round(blend(CARD,GREEN,0.10f),10,Color.TRANSPARENT,0));
+        b.setText(label);b.setAllCaps(false);b.setTextSize(13);b.setTypeface(null,android.graphics.Typeface.BOLD);b.setTextColor(repoAccent!=0?accentInk(repoAccent):GREEN);
+        b.setBackground(round(blend(CARD,accentOr(GREEN),0.12f),10,Color.TRANSPARENT,0));
         b.setPadding(dp(8),dp(4),dp(8),dp(4));b.setMinHeight(dp(40));b.setMinimumHeight(dp(40));b.setContentDescription(label);b.setStateListAnimator(null);
         return b;
     }
@@ -7722,7 +7773,8 @@ public class MainActivity extends Activity {
         });
     }
 
-    void addAction(GridLayout g,String label,Runnable r){TextView v=text(label,14,true);v.setGravity(Gravity.CENTER);v.setTextColor(BLUE);v.setContentDescription(label);v.setMinHeight(dp(48));v.setBackground(round(CARD,14,BORDER,1));v.setOnClickListener(x->r.run());GridLayout.LayoutParams p=new GridLayout.LayoutParams();p.width=0;p.height=dp(isLargeText()?64:52);p.columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f);p.setMargins(dp(4),dp(4),dp(4),dp(4));g.addView(v,p);}
+    void addAction(GridLayout g,String label,Runnable r){TextView v=text(label,14,true);v.setGravity(Gravity.CENTER);v.setTextColor(BLUE);v.setContentDescription(label);v.setMinHeight(dp(48));v.setBackground(round(CARD,14,BORDER,1));
+        if(repoAccent!=0){int tone=tones()[g.getChildCount()%8];v.setTextColor(accentInk(tone));v.setBackground(accentBg(tone,14,.15f));v.setPadding(dp(8),0,dp(8),0);}v.setOnClickListener(x->r.run());GridLayout.LayoutParams p=new GridLayout.LayoutParams();p.width=0;p.height=dp(isLargeText()?64:52);p.columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f);p.setMargins(dp(4),dp(4),dp(4),dp(4));g.addView(v,p);}
 
     private void renderMarkdownCard(String source){addTranslatableMarkdownCard("markdown:"+TranslationCache.sha256(source),source,"");}
 

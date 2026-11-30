@@ -12,7 +12,22 @@ public final class LanguageColors {
             {"Objective-C","438EFF"},{"Jupyter Notebook","DA5B0B"},{"Vue","41B883"},{"PowerShell","3C7DC4"},
             {"GDScript","355570"},{"Scala","C22D40"},{"Zig","EC915C"},{"Elixir","6E4A7E"}};
 
+    private static final java.util.Map<String, Integer> REPOS = new java.util.concurrent.ConcurrentHashMap<>();
+
     private LanguageColors() {}
+
+    /** Remembers the accent of a repository so that its own screens use the colour of its list tile. */
+    public static void remember(String full, String language) {
+        if (full == null || full.isEmpty() || language == null || language.isEmpty() || "null".equals(language)) return;
+        int colour = of(language, 0);
+        if (colour != 0) REPOS.put(full.toLowerCase(java.util.Locale.ROOT), colour);
+    }
+
+    /** Accent of the repository: the colour of its main language, or {@code fallback}. */
+    public static int accent(String full, int fallback) {
+        Integer colour = full == null ? null : REPOS.get(full.toLowerCase(java.util.Locale.ROOT));
+        return colour == null ? fallback : colour;
+    }
 
     /** Colour for the language, or {@code fallback} when it is unknown or empty. */
     public static int of(String language, int fallback) {
