@@ -99,9 +99,5 @@ public final class BottomNavigationBar {
         return (int)(value*activity.getResources().getDisplayMetrics().density+.5f);
     }
 
-    private static int mix(int a,int b,float weight) {
-        return Color.rgb((int)(Color.red(a)*(1-weight)+Color.red(b)*weight),
-                (int)(Color.green(a)*(1-weight)+Color.green(b)*weight),
-                (int)(Color.blue(a)*(1-weight)+Color.blue(b)*weight));
-    }
+    private static int mix(int a,int b,float weight){return app.githubble.mobile.util.Colors.mix(a,b,weight);}
 }

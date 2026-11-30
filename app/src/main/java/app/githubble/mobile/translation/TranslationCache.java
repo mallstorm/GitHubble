@@ -83,15 +83,7 @@ public final class TranslationCache extends SQLiteOpenHelper {
         return sha256(safe(source)) + ":" + sha256(safe(updateMarker) + "|" + safe(target) + "|" + safe(provider));
     }
 
-    public static String sha256(String value) {
-        try {
-            MessageDigest d = MessageDigest.getInstance("SHA-256");
-            byte[] bytes = d.digest(safe(value).getBytes(StandardCharsets.UTF_8));
-            StringBuilder out = new StringBuilder(bytes.length * 2);
-            for (byte b : bytes) out.append(String.format(Locale.ROOT, "%02x", b & 0xff));
-            return out.toString();
-        } catch (Exception e) { return Integer.toHexString(safe(value).hashCode()); }
-    }
+    public static String sha256(String value) { return app.githubble.mobile.util.Hashes.sha256(value); }
 
     private static String safe(String value) { return value == null ? "" : value; }
 }

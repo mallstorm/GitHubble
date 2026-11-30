@@ -841,12 +841,7 @@ public final class HomeScreen {
         return shape;
     }
 
-    private int blend(int base,int accent,float weight) {
-        float w=Math.max(0f,Math.min(1f,weight));
-        return Color.rgb((int)(Color.red(base)*(1-w)+Color.red(accent)*w),
-                         (int)(Color.green(base)*(1-w)+Color.green(accent)*w),
-                         (int)(Color.blue(base)*(1-w)+Color.blue(accent)*w));
-    }
+    private int blend(int base,int accent,float weight){return app.githubble.mobile.util.Colors.blend(base,accent,weight);}
 
     private int dp(int n) {
         return (int)(n*activity.getResources().getDisplayMetrics().density+0.5f);

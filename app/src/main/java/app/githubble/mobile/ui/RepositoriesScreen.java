@@ -482,11 +482,7 @@ public final class RepositoriesScreen {
         if(width>0)d.setStroke(dp(width),stroke);
         return d;
     }
-    private int mix(int a,int b,float w){
-        return Color.rgb((int)(Color.red(a)*(1-w)+Color.red(b)*w),
-                (int)(Color.green(a)*(1-w)+Color.green(b)*w),
-                (int)(Color.blue(a)*(1-w)+Color.blue(b)*w));
-    }
+    private int mix(int a,int b,float w){return app.githubble.mobile.util.Colors.mix(a,b,w);}
     private void add(View item,int height,int bottom){
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,height==0?-2:height);
         p.setMargins(0,0,0,dp(bottom));

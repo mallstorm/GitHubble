@@ -525,11 +525,7 @@ public final class MirrorManager {
                 || !repo.substring(0,repo.indexOf('/')).equalsIgnoreCase(account.login))
             throw new SecurityException("Аккаунт репозитория изменён; повторите авторизацию");
     }
-    private static void requireBranch(String branch){
-        if(branch==null || !branch.matches("[A-Za-z0-9_./-]{1,250}")
-                || branch.contains("..")||branch.startsWith("/")||branch.endsWith("/"))
-            throw new IllegalArgumentException("Неподдерживаемое имя основной ветки");
-    }
+    private static void requireBranch(String branch) { ExternalRepositoryImport.requireBranch(branch); }
     private static String head(GitHubApiClient api,String repo,String branch)throws Exception{
         JSONObject ref=api.getJsonFresh(API+repo+"/git/ref/heads/"+enc(branch));
         JSONObject object=ref.optJSONObject("object");

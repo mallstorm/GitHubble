@@ -35,9 +35,5 @@ public final class LanguageColors {
         return fallback;
     }
 
-    public static int mix(int a, int b, float w) {
-        return Color.rgb((int) (Color.red(a) * (1 - w) + Color.red(b) * w),
-                (int) (Color.green(a) * (1 - w) + Color.green(b) * w),
-                (int) (Color.blue(a) * (1 - w) + Color.blue(b) * w));
-    }
+    public static int mix(int a, int b, float w) { return app.githubble.mobile.util.Colors.mix(a, b, w); }
 }

@@ -1325,12 +1325,7 @@ public final class ProviderHubScreen {
         return shape;
     }
 
-    private static int blend(int base, int accent, float amount) {
-        float a = Math.max(0f, Math.min(1f, amount));
-        return Color.rgb((int) (Color.red(base) * (1f - a) + Color.red(accent) * a),
-                (int) (Color.green(base) * (1f - a) + Color.green(accent) * a),
-                (int) (Color.blue(base) * (1f - a) + Color.blue(accent) * a));
-    }
+    private static int blend(int base, int accent, float amount){return app.githubble.mobile.util.Colors.blend(base,accent,amount);}
 
     private int dp(int value) { return Math.round(value * activity.getResources().getDisplayMetrics().density); }
 }

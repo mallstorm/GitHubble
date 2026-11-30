@@ -435,11 +435,7 @@ public final class ActivityScreen {
         if(width>0)d.setStroke(dp(width),stroke);
         return d;
     }
-    private int mix(int base,int accent,float w){
-        return Color.rgb((int)(Color.red(base)*(1-w)+Color.red(accent)*w),
-                (int)(Color.green(base)*(1-w)+Color.green(accent)*w),
-                (int)(Color.blue(base)*(1-w)+Color.blue(accent)*w));
-    }
+    private int mix(int base,int accent,float w){return app.githubble.mobile.util.Colors.mix(base,accent,w);}
     private void add(View view,int height,int bottomMargin) {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,height==0?-2:height);
         p.setMargins(0,0,0,bottomMargin);

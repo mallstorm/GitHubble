@@ -65,7 +65,7 @@ public final class RepositoryWorkspaceImporter {
             .decode(ByteBuffer.wrap(bytes)).toString();
     }
 
-    private static boolean containsCredential(String source){
+    static boolean containsCredential(String source){
         return source.matches("(?s).*(?:-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"
             +"|github_pat_[A-Za-z0-9_]{10,}|gh[pousr]_[A-Za-z0-9_]{18,}"
             +"|sk-[A-Za-z0-9_-]{32,}).*");

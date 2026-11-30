@@ -345,12 +345,6 @@ public final class OAuthManager {
 
   private static String readAll(InputStream input) throws Exception {
     if (input == null) return "";
-    try (InputStream in = input;
-        ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-      byte[] buffer = new byte[8192];
-      int count;
-      while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
-      return out.toString(StandardCharsets.UTF_8.name());
-    }
+    try (InputStream in = input) { return app.githubble.mobile.util.Streams.readString(in); }
   }
 }

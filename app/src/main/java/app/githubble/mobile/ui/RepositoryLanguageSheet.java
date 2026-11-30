@@ -211,9 +211,5 @@ public final class RepositoryLanguageSheet {
     private static int dp(Activity activity,int amount) {
         return (int)(amount*activity.getResources().getDisplayMetrics().density+.5f);
     }
-    private static int mix(int a,int b,float w) {
-        return Color.rgb((int)(Color.red(a)*(1-w)+Color.red(b)*w),
-                (int)(Color.green(a)*(1-w)+Color.green(b)*w),
-                (int)(Color.blue(a)*(1-w)+Color.blue(b)*w));
-    }
+    private static int mix(int a,int b,float w){return app.githubble.mobile.util.Colors.mix(a,b,w);}
 }
