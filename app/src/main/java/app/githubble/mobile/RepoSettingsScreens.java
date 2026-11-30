@@ -38,7 +38,8 @@ final class RepoSettingsScreens {
         a.sectionTitle("Общие", null);
         GridLayout general = new GridLayout(a); general.setColumnCount(a.adaptiveColumns(2));
         a.addAction(general, "Общие: описание, темы, слияние", () -> a.navigate(() -> rest.general(full)));
-        a.addAction(general, "Управление: загрузка, Git, видимость", () -> a.navigate(() -> a.openRepositoryAdmin(full)));
+        a.addAction(general, "Видимость: публичный / приватный", () -> a.openVisibility(full));
+        a.addAction(general, "Управление: загрузка, Git, имя, удаление", () -> a.navigate(() -> a.openRepositoryAdmin(full)));
         a.addAction(general, "Доступ · Collaborators", () -> a.navigate(() -> code.collaborators(full)));
         a.addAction(general, "Branches и Rulesets", () -> a.navigate(() -> code.branches(full)));
         a.addAction(general, "Копировать настройки из…", () -> a.navigate(() -> copy.show(full)));

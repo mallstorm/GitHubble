@@ -153,7 +153,31 @@ public class MainActivity extends Activity {
     private final ActionsSecretsScreen actionsSecrets=new ActionsSecretsScreen(this);
     private final RepoSettingsScreens repoSettings=new RepoSettingsScreens(this);
     ActionsSecretsScreen actionsSecretsScreen(){return actionsSecrets;}
-    void openRepositoryAdmin(String full){showRepositoryAdmin(full,null);}
+    /** The admin screen needs the repository's permissions and visibility, so they are loaded first. */
+    void openRepositoryAdmin(String full){
+        io.execute(()->{
+            JSONObject loaded=null;
+            try{loaded=api.getJsonFresh("https://api.github.com/repos/"+full);}catch(Exception ignored){/* shown without admin buttons */}
+            final JSONObject repo=loaded;
+            runOnUiThread(()->showRepositoryAdmin(full,repo));
+        });
+    }
+
+    /** Straight to «make public / make private» for a repository, as a settings entry. */
+    void openVisibility(String full){
+        io.execute(()->{
+            try{
+                JSONObject repo=api.getJsonFresh("https://api.github.com/repos/"+full);
+                JSONObject permissions=repo.optJSONObject("permissions");
+                final boolean admin=permissions!=null&&permissions.optBoolean("admin",false);
+                final boolean isPrivate=repo.optBoolean("private",false);
+                runOnUiThread(()->{
+                    if(!admin){errorDialog("Видимость","Менять видимость может только администратор репозитория.");return;}
+                    showRepositoryVisibilityDialog(full,isPrivate);
+                });
+            }catch(Exception e){runOnUiThread(()->errorDialog("Видимость",e.getMessage()));}
+        });
+    }
     void openActionsStorage(String full){actionsScreens.showActionsStorage(full);}
     private app.githubble.mobile.ui.AgentFeatureScreens agentFeatures;
     private app.githubble.mobile.ui.AgentFeatureScreens agentFeatures(String owner){
