@@ -118,7 +118,7 @@ final class SettingsKit {
     /** A card that holds one list entry; the caller fills it. */
     LinearLayout entry() {
         LinearLayout box = new LinearLayout(a); box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(a.dp(14), a.dp(10), a.dp(12), a.dp(10)); box.setBackground(a.round(a.CARD, 14, a.BORDER, 1));
+        box.setPadding(a.dp(14), a.dp(10), a.dp(12), a.dp(10)); box.setBackground(a.repoAccent != 0 ? a.accentBg(a.repoAccent, 14, .09f) : a.round(a.CARD, 14, a.BORDER, 1));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(0, a.dp(8), 0, 0);
         box.setLayoutParams(lp);
         return box;

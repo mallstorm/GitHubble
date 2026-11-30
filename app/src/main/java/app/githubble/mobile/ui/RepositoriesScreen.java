@@ -278,6 +278,7 @@ public final class RepositoriesScreen {
         String description=app.githubble.mobile.ui.JsonText.of(repo,"description","");
         if(description.isEmpty()||"null".equals(description))description="Описание не указано";
         String language=app.githubble.mobile.ui.JsonText.of(repo,"language","");
+        LanguageColors.remember(full,language);
         if(language.isEmpty()||"null".equals(language))language="—";
         int accent=languageColor(language);
 
@@ -360,6 +361,7 @@ public final class RepositoriesScreen {
         if(description.isEmpty()||"null".equals(description))description="Без описания";
         String language=app.githubble.mobile.ui.JsonText.of(repo,"language","");
         boolean hasLanguage=!(language.isEmpty()||"null".equals(language));
+        LanguageColors.remember(full,language);
         int accent=languageColor(hasLanguage?language:"");
 
         LinearLayout box=vertical();
