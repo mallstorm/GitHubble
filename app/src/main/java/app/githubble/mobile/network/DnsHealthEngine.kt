@@ -84,6 +84,7 @@ object DnsHealthEngine {
         synchronized(this) {
             if (initialized) return
             appContext = context.applicationContext
+            context.applicationContext.getSharedPreferences("dns_health", Context.MODE_PRIVATE).edit().putBoolean("used", true).apply()
             DnsRouteStore.initialize(context.applicationContext)
             registerNetworkCallback(context.applicationContext)
             schedulePeriodic(context.applicationContext)
@@ -321,6 +322,11 @@ class DnsHealthWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
+        // Scheduled by an older version before health checks became lazy: stop until the AI part is used again.
+        if (!applicationContext.getSharedPreferences("dns_health", Context.MODE_PRIVATE).getBoolean("used", false)) {
+            WorkManager.getInstance(applicationContext).cancelUniqueWork("omnichat-dns-health-v2")
+            return Result.success()
+        }
         return runCatching {
             DnsRegistryManager.refreshIfStale()
             DnsHealthEngine.runSweep()

@@ -4,9 +4,9 @@
 
 ## Текущая версия
 
-- Version: `1.0.0-rc4.2.93`
-- versionCode: `140`
-- release channel: `rc4.2.93`
+- Version: `1.0.0-rc4.2.94`
+- versionCode: `141`
+- release channel: `rc4.2.94`
 - applicationId: `app.githubble.mobile`
 - minSdk: `28`
 - targetSdk / compileSdk: `36`
@@ -272,9 +272,8 @@ Production-signed Release APK создаётся только в `main` и то�
 
 ## Оптимизация Release
 
-В ветке оптимизации Release использует R8, удаление неиспользуемых ресурсов и штатный NDK stripping. Xray/VLESS сохраняется. Удалённые native debug symbols и R8 mapping сохраняются отдельно для диагностики; они не увеличивают устанавливаемый APK.
+В ветке оптимизации Release использует R8, удаление неиспользуемых ресурсов и штатный NDK stripping. Удалённые native debug symbols и R8 mapping сохраняются отдельно для диагностики; они не увеличивают устанавливаемый APK.
 
-Сравнение размеров и границы проверки: [docs/R8_OPTIMIZATION.md](docs/R8_OPTIMIZATION.md).
 Для существующей рабочей папки после установки NDK нужна одна чистая сборка: `./gradlew clean assembleRelease` — старый результат без stripping может оставаться up-to-date.
 
 ## Документация
@@ -304,4 +303,4 @@ Production-signed Release APK создаётся только в `main` и то�
 
 ---
 
-**Текущий эталон исходников: GitHubble `1.0.0-rc4.2.93`, versionCode `140`.**
+**Текущий эталон исходников: GitHubble `1.0.0-rc4.2.94`, versionCode `141`.**

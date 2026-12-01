@@ -40,5 +40,5 @@ internal class AiHttpConnection(url: URL): HttpURLConnection(url) {
     override fun getErrorStream(): InputStream? = response?.body?.byteStream()
     override fun getHeaderField(name: String?): String? { connect();return name?.let { response!!.header(it) } }
     override fun disconnect() { response?.close();call?.cancel();response=null;connected=false }
-    override fun usingProxy(): Boolean = InAppVlessRouter.status().enabled
+    override fun usingProxy(): Boolean = false
 }

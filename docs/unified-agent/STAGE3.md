@@ -68,7 +68,6 @@ run ID и Evidence сохраняются. Project Hub → задача откр
 
 Новые CiToolsetTest, SupervisorEvidenceTest и TaskRecoveryTest используют фейковые API без
 секретов. Android Stage3UiChecks проверяет восстановление, Work Panel, валидную подпись
-установленного APK и отказ после изменения байта APK. Старые UI/RC/Account/R8/Xray остаются.
 CI этапа III: contents:read, persist-credentials:false, никаких production-секретов, только
 Actions artifacts (14 дней): Debug ARM64 APK, unsigned Release, исходники, SHA256 и SOURCE_SHA.
 

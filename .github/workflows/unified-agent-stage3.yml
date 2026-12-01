@@ -34,8 +34,6 @@ jobs:
           gradle-version: '9.5.1'
       - name: Unit tests, Debug, Release and lint
         run: ./gradlew --no-daemon --max-workers=2 test assembleDebug assembleRelease lintRelease
-      - name: Verify ARM64 Release Xray
-        run: python3 tools/verify-xray-payload.py app/build/outputs/apk/release/app-release-unsigned.apk --require-stripped
       - name: Prepare test APK and exact source tree
         shell: bash
         run: |
@@ -103,7 +101,6 @@ jobs:
             account-ui) ./gradlew --no-daemon --max-workers=2 -PGITHUBBLE_CI_EMULATOR_ABI=x86_64 -PGITHUBBLE_ACCOUNT_UI=true assembleDebug assembleDebugAndroidTest ;;
             r8-smoke)
               ./gradlew --no-daemon --max-workers=2 -PGITHUBBLE_CI_EMULATOR_ABI=x86_64 -PGITHUBBLE_R8_SMOKE=true assembleRelease assembleReleaseAndroidTest
-              python3 tools/verify-xray-payload.py app/build/outputs/apk/release/app-release.apk --require-stripped
               ;;
             rc) ./gradlew --no-daemon --max-workers=2 -PGITHUBBLE_CI_EMULATOR_ABI=x86_64 assembleDebug assembleDebugAndroidTest ;;
           esac

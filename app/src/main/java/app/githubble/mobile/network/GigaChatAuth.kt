@@ -23,7 +23,7 @@ internal class GigaChatAuth(
     private val sessions = mutableMapOf<String, Session>()
     private val mutex = Mutex()
     private val http = RussianTrust.forGigaChat(
-        OkHttpClient.Builder().dns(NetworkDnsPolicy.dns()).proxySelector(InAppVlessRouter.proxySelector())
+        OkHttpClient.Builder().dns(NetworkDnsPolicy.dns())
             .addInterceptor(NetworkDnsPolicy.feedbackInterceptor()).followRedirects(false).followSslRedirects(false)
             .connectTimeout(20, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     )

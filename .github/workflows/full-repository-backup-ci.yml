@@ -73,7 +73,7 @@ jobs:
           import sys,zipfile
           with zipfile.ZipFile(sys.argv[1]) as apk:
               libs=[name for name in apk.namelist() if name.startswith('lib/') and name.endswith('.so')]
-              assert 'lib/arm64-v8a/libgojni.so' in libs, 'ARM64 Xray not found'
+              assert 'lib/arm64-v8a/libsodium.so' in libs, 'ARM64 libsodium not found'
               assert all(name.startswith('lib/arm64-v8a/') for name in libs), 'Wrong ABI: '+str(libs)
           PY
           (cd dist-full-backup && sha256sum *.apk > SHA256SUMS.txt)

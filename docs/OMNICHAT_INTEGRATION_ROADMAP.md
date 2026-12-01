@@ -46,7 +46,6 @@ Owner app ID and signing remain GitHubble's.
 ## Stage 6 — OmniChat extended features
 - Voice (STT/TTS), Live/conference, attachments/media, visual-generation routing, provider quotas.
 - Workspace, filesystem/LSP, MCP tools and web research, memory center, agent orchestration.
-- DNS health/registry/routing and VLESS/Xray as separately toggled, permission-conscious components.
 - Android 13+ permission flows and user-accessible controls, ABI/NDK tests and install-size reduction.
 **Acceptance**: feature parity matrix validated against source with device tests; unsupported/experimental behavior labelled.
 

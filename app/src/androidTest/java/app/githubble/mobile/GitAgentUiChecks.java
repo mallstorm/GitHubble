@@ -190,12 +190,6 @@ final class GitAgentUiChecks {
             workspaceHub.saveFile(account,smokeId,"src/Smoke.kt","class Smoke { fun changed() = 2 }\n");
             app.githubble.mobile.agent.WorkspaceEngine.restore(context,workspaceHub.root(account,smokeId),smokeId,checkpoint);
             if(!workspaceHub.readFile(account,smokeId,"src/Smoke.kt").contains("original"))throw new AssertionError("Workspace checkpoint restoration failed");
-            app.githubble.mobile.network.AiNetwork.importProfile("Self-test runtime","{\"outbounds\":[{\"protocol\":\"freedom\"}]}");
-            org.json.JSONArray xrayProfiles=new org.json.JSONObject(app.githubble.mobile.network.AiNetwork.profiles()).getJSONArray("profiles");
-            String testProfile="";for(int i=0;i<xrayProfiles.length();i++)if("Self-test runtime".equals(xrayProfiles.getJSONObject(i).optString("name")))testProfile=xrayProfiles.getJSONObject(i).getString("id");
-            try{app.githubble.mobile.network.AiNetwork.enable(testProfile);
-                if(!new org.json.JSONObject(app.githubble.mobile.network.AiNetwork.profiles()).getBoolean("enabled"))throw new AssertionError("Native Xray did not start");
-            }finally{app.githubble.mobile.network.AiNetwork.disable();app.githubble.mobile.network.AiNetwork.removeProfile(testProfile);}
             org.commonmark.node.Node document=app.githubble.mobile.ui.AgentMarkdown.parse("# Заголовок\n\n**приватный**\n\n```bash\nprintf ok\n```");
             if(!(document.getFirstChild() instanceof org.commonmark.node.Heading))throw new AssertionError("Markdown heading missing");
             for(boolean dark:new boolean[]{false,true}){
@@ -281,7 +275,7 @@ final class GitAgentUiChecks {
                     root=activity.getWindow().getDecorView();
                     for(String label:new String[]{"Режим и исполнитель","Подключения",
                             "Добавить подключение","Проекты и задачи","Память Hubble Agent",
-                            "DNS и Smart Routing","Xray / VLESS","Диктовка"}){
+                            "DNS и Smart Routing","Диктовка"}){
                         if(find(root,label)==null)throw new AssertionError("Missing AI settings row: "+label);
                     }
                 }catch(Exception error){throw new RuntimeException(error);}
@@ -311,7 +305,7 @@ final class GitAgentUiChecks {
             });
             host.waitForIdleSync();Thread.sleep(250);screenshot(host,directory,"subscriptions.png");
             dismissActiveDialog(host,activity);
-            for(String section:new String[]{"network","memory","workspace","xray"}){
+            for(String section:new String[]{"network","memory","workspace"}){
                 onMain(host,()->{try{
                     java.lang.reflect.Method method=MainActivity.class.getDeclaredMethod("agentFeatures",String.class);method.setAccessible(true);
                     Object screens=method.invoke(activity,"guest");screens.getClass().getMethod(section).invoke(screens);

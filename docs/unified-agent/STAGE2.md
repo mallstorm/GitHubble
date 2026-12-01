@@ -142,7 +142,6 @@ ZipballImporterTest. Они проверяют изоляцию/перезапу
 
 Android Agent chat UI проверяет, что native tools пишут в overlay, а общие файлы
 не меняются. ChangeReviewUiChecks нажимает настоящие элементы review и принимает
-только первый из двух блоков. RC instrumentation, Account UI и minified Xray smoke
 остаются обязательными. CI использует фейковые аккаунты и провайдеры.
 
 На устройстве остаются SAF, реальные аккаунты/приватные репозитории и проверка
