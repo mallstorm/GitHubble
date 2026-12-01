@@ -44,7 +44,6 @@ final class ActionsSecretsScreen {
         a.setCurrentScreen(() -> show(full, segment, env));
         a.shell(env == null ? "Секреты и переменные" : "Окружение", false);
         a.repoSectionHeader(full, actionsTabs ? "GitHub Actions" : "Настройки", env == null ? "Secrets and variables" : "Окружение " + env, R.drawable.ic_android);
-        if (actionsTabs && env == null) a.addRepositoryActionsTabs(full, 2);
         if (!a.isSignedIn()) { a.accountRequiredCard("Подключите GitHub, чтобы управлять секретами."); return; }
         final Kind kind = KINDS[env != null && segment == PROTECTION ? 0 : segment];
         final long generation = a.screenGeneration.get();

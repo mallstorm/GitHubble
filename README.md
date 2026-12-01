@@ -4,9 +4,9 @@
 
 ## Текущая версия
 
-- Version: `1.0.0-rc4.2.96`
-- versionCode: `143`
-- release channel: `rc4.2.96`
+- Version: `1.0.0-rc4.2.97`
+- versionCode: `144`
+- release channel: `rc4.2.97`
 - applicationId: `app.githubble.mobile`
 - minSdk: `28`
 - targetSdk / compileSdk: `36`
@@ -303,4 +303,4 @@ Production-signed Release APK создаётся только в `main` и то�
 
 ---
 
-**Текущий эталон исходников: GitHubble `1.0.0-rc4.2.96`, versionCode `143`.**
+**Текущий эталон исходников: GitHubble `1.0.0-rc4.2.97`, versionCode `144`.**
