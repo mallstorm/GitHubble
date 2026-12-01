@@ -15,12 +15,9 @@ object AiNetwork {
         RussianTrust.initialize(context)
         DnsRegistryManager.initialize(context)
         DnsRouteStore.initialize(context)
-        InAppVlessRouter.initialize(context)
-        InAppVlessRouteRestorer.start(context.applicationContext as android.app.Application)
-        DnsHealthEngine.initialize(context)
     }
     @JvmStatic fun client(): OkHttpClient = OkHttpClient.Builder()
-        .dns(NetworkDnsPolicy.dns()).proxySelector(InAppVlessRouter.proxySelector())
+        .dns(NetworkDnsPolicy.dns())
         .addInterceptor(NetworkDnsPolicy.feedbackInterceptor())
         .followRedirects(false).followSslRedirects(false)
         .connectTimeout(15,TimeUnit.SECONDS).readTimeout(90,TimeUnit.SECONDS)
@@ -31,6 +28,7 @@ object AiNetwork {
     @JvmStatic fun save(mode: String, endpoint: String) { NetworkDnsPolicy.save(mode,endpoint) }
     @JvmStatic fun probe(host: String): String = NetworkDnsPolicy.probe(host).toString()
     @JvmStatic fun registry(): String {
+        NetworkDnsPolicy.startHealthChecks()
         val s=DnsRegistryManager.snapshot();val a=JSONArray()
         s.allProfiles.forEach { p -> a.put(JSONObject().put("id",p.id).put("name",p.name).put("mode",p.mode)
             .put("endpoint",p.endpoint).put("domains",JSONArray(p.domains)).put("capabilities",JSONArray(p.capabilities))
@@ -47,19 +45,4 @@ object AiNetwork {
     }
     @JvmStatic fun removeDns(id: String) { DnsRegistryManager.removeLocalProfile(id) }
     @JvmStatic fun sweep() { kotlinx.coroutines.runBlocking { DnsHealthEngine.runSweep() } }
-    @JvmStatic fun profiles(): String {
-        val a=JSONArray();val state=InAppVlessRouter.status()
-        InAppVlessRouter.profiles().forEach { a.put(JSONObject().put("id",it.id).put("name",it.name)
-            .put("active",state.enabled && it.id==state.activeProfileId)) }
-        return JSONObject().put("profiles",a).put("enabled",state.enabled).put("error",state.error ?: "").toString()
-    }
-    @JvmStatic fun importProfile(name: String,raw: String) {
-        val text=raw.trim()
-        if(text.startsWith("{"))InAppVlessRouter.upsert(VlessProfile(name=name,uri=text))
-        else text.lines().filter { it.isNotBlank() }.forEachIndexed { i,line ->
-            InAppVlessRouter.upsert(VlessProfile(name=if(i==0)name else "$name ${i+1}",uri=line.trim())) }
-    }
-    @JvmStatic fun enable(id: String) { InAppVlessRouter.enable(id) }
-    @JvmStatic fun disable() { InAppVlessRouter.disable() }
-    @JvmStatic fun removeProfile(id: String) { InAppVlessRouter.remove(id) }
 }

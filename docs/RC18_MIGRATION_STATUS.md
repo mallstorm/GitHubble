@@ -8,7 +8,6 @@ Host: mallstorm/GitHubble draft PR #22; main is unchanged.
 | Area | Implementation |
 | --- | --- |
 | DNS/routing | Original NetworkDnsPolicy, DnsRegistryManager, DnsRouteStore/Scorer, DnsHealthEngine and AiServiceResolver. System/Smart/DoH/DoT, local domain/service profiles, remote registry, per-network statistics, hysteresis/leases, TLS/HTTP reachability and periodic checks. All active API-key and OAuth transports share this layer. |
-| Xray | Original InAppVlessRouter/restorer and libxray 26.6.27. Encrypted profiles, VLESS URI import and Xray JSON import, local SOCKS/HTTP listeners, foreground/process restoration. Failed/restarting routes stay blocked until disabled/recovered. Native runtime startup is explicitly exercised by instrumentation. |
 | Subscriptions | Existing OpenAI/Cline/Kimi/Grok plus original browser OAuth clients for Gemini Antigravity/Cloud Code and Claude Code. Loopback state/PKCE handling, account-scoped encrypted persistence and refresh. Gemini Web cookie sessions are a separate, unported transport. |
 | Cline groups | Live recommendation Free / Pass / Billing categories retained and displayed as independent filters. Object-map catalogs, free IDs without :free, and a working recommendation endpoint with a failed generic catalog are supported. No fabricated fallback model IDs are marked available. Refresh models on an older connection to populate categories. |
 | Conversation scope | Repository/workspace selection is per conversation. New chats inherit neither. Ordinary chat omits repository scope from inference. Repository binding uses an explicit action or /repo owner/name in Agent mode. Legacy global project state migrates to its current conversation once. |
@@ -44,9 +43,7 @@ Workspace and memory UIs are native Views adaptations, not pixel-equivalence cla
 Unit tests cover DNS normalization/scoring, memory policy, project index/archive policy,
 transport body/header/status preservation, Cline grouping, workspace account/path isolation,
 OAuth protocols and existing regressions. Android 13 checks cover independent chat bindings,
-memory isolation/privacy, native Xray startup/listeners, new settings screens and existing UI.
 Actual outcomes are reported with the final CI run, not inferred from test source alone.
-Live browser authentication/entitlements, user Xray server connectivity, private DNS service
 reachability and SAF document providers still require real-device/account verification.
 
 ## Follow-up: rc4.2.22 — Git Agent, Workspace, automation, Vision, usage and history

@@ -10088,9 +10088,6 @@ public class MainActivity extends Activity {
         network.add(SettingsScreen.Item.action(R.drawable.ic_globe,"DNS и Smart Routing",
                 "Системный DNS, DoH, DoT, проверки провайдеров","dns doh dot сеть маршрутизация",
                 ()->agentFeatures(owner).network()));
-        network.add(SettingsScreen.Item.action(R.drawable.ic_lock,"Xray / VLESS",
-                "Зашифрованные профили, подключение и переключение","xray vless vpn прокси",
-                ()->agentFeatures(owner).xray()));
         network.add(SettingsScreen.Item.action(R.drawable.ic_mic,"Диктовка",
                 app.githubble.mobile.dictation.DictationProviders.get(dictation.provider()).title+" · "
                         +app.githubble.mobile.dictation.DictationProviders.languageTitle(voiceLanguage()),

@@ -18,7 +18,6 @@
 | `AgentBuildClassificationTest` | `classified()` и отказ repair-тикета | CI (Android-зависимости) |
 | Существующие тесты агента/аккаунтов | см. `app/src/test` | CI |
 
-Локально выполнены 72 теста чистого ядра. Полный CI (unit, assembleDebug/Release, lintRelease, Xray smoke,
 Account UI, Agent chat UI) — на PR #29. Не выполнялись: E2E-сценарии ТЗ A–H на устройстве, нагрузочные тесты.
 
 ## Сценарии ТЗ §17.3 — честный статус

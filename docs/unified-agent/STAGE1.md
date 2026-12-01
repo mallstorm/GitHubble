@@ -111,7 +111,6 @@ OverviewPermissionTest. Реальные Android SharedPreferences/файлы п
 `UnifiedAgentUiChecks` из существующих Agent chat UI и RC instrumentation runner.
 Используются только фиктивные аккаунты и провайдеры; реальные секреты не нужны.
 
-Перед приёмкой нужны зелёные Android checks, Agent chat UI и Minified Release Xray smoke
 на SHA PR. На физическом устройстве остаются обязательными несколько GitHub-аккаунтов,
 приватный репозиторий, KeyDealer/Nemotron, SAF и восстановление данных.
 Подписанный production APK и установка поверх принятого релиза — этап III.

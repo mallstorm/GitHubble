@@ -209,7 +209,15 @@ object NetworkDnsPolicy {
      * Dynamic OkHttp DNS implementation: every lookup reads the current preference,
      * so changing DNS in Settings takes effect without restarting OmniChat.
      */
-    fun dns(publicOnly: Boolean = false): Dns = object : Dns {
+    /** DNS health probing starts with the first AI request, not with the app: GitHub-only use never pays for it. */
+    fun startHealthChecks() { appContext?.let { DnsHealthEngine.initialize(it) } }
+
+    fun dns(publicOnly: Boolean = false): Dns {
+        startHealthChecks()
+        return dnsResolver(publicOnly)
+    }
+
+    private fun dnsResolver(publicOnly: Boolean): Dns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
             val addresses = this@NetworkDnsPolicy.lookup(hostname)
             if (addresses.isEmpty()) throw UnknownHostException("DNS не вернул адрес для $hostname")

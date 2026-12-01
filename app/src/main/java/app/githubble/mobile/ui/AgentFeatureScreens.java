@@ -17,7 +17,7 @@ import java.util.function.Supplier;
 
 /** Native controls over the migrated engines; each project edit retains its account/chat binding. */
 public final class AgentFeatureScreens {
-    public static final int IMPORT_XRAY=2750,IMPORT_ZIP=2751,EXPORT_ZIP=2752,IMPORT_MEMORY=2753,EXPORT_MEMORY=2754,LINK_FOLDER=2755,EXPORT_HISTORY=2756;
+    public static final int IMPORT_ZIP=2751,EXPORT_ZIP=2752,IMPORT_MEMORY=2753,EXPORT_MEMORY=2754,LINK_FOLDER=2755,EXPORT_HISTORY=2756;
     private final Activity a;private final String owner,chat;private final Supplier<String> active;private final AgentProjectStore projects;
     private final MemoryHub memory;private final WorkspaceHub workspaces;private final ExecutorService io;private final GitAgentUi ui;private final Runnable refresh;
     private String pendingWorkspace="";
@@ -48,7 +48,7 @@ public final class AgentFeatureScreens {
     }
     public void network(){run(()->{
         LinearLayout body=ui.body("Маршрутизация и DNS",true);JSONObject config=new JSONObject(AiNetwork.settings());
-        ui.note(body,"API и подписки используют общий DNS и маршрут Xray. Настройки действуют внутри GitHubble.");
+        ui.note(body,"API и подписки используют общий DNS. Настройки действуют внутри GitHubble.");
         final Dialog[] d={null};
         ui.action(body,"Режим DNS",config.optString("mode")+" · "+config.optString("endpoint"),0xFF2863B8,()->{
             new SheetDialog.Builder(a).setTitle("Режим DNS").setItems(new String[]{"Системный","Smart — автоматический маршрут","DNS over HTTPS","DNS over TLS"},(x,n)->{
@@ -62,7 +62,6 @@ public final class AgentFeatureScreens {
         JSONObject registry=new JSONObject(AiNetwork.registry());
         ui.action(body,"Удалённый DNS-реестр",registry.optString("url"),0xFF435B69,()->form("Реестр HTTPS JSON",new String[]{"URL (пусто — отключить)"},new String[]{registry.optString("url")},v->async("Обновление реестра",()->AiNetwork.refreshRegistry(v[0]),()->{d[0].dismiss();network();})));
         ui.action(body,"Добавить DNS-профиль","DoH/DoT · домены · сервисы",0xFF2863B8,()->form("DNS-профиль",new String[]{"Название","doh или dot","Endpoint","Домены через запятую","Сервисы: openai,gemini,grok,cline…"},new String[]{"Мой DNS","doh","","",""},v->{AiNetwork.addDns(v[0],v[1],v[2],v[3],v[4]);d[0].dismiss();network();}));
-        ui.action(body,"Xray / VLESS","Импорт ссылок и JSON-профилей",0xFF713CB3,()->{d[0].dismiss();xray();});
         ui.section(body,"DNS-профили");JSONArray profiles=registry.optJSONArray("profiles");
         if(profiles!=null)for(int i=0;i<profiles.length();i++){JSONObject p=profiles.getJSONObject(i);
             ui.action(body,p.optString("name"),p.optString("mode")+" · "+p.optString("endpoint")+"\n"+p.optString("capabilities")+" · "+p.optString("health"),0xFF435B69,()->{
@@ -70,18 +69,6 @@ public final class AgentFeatureScreens {
                     .setPositiveButton("Удалить профиль",(x,n)->run(()->{AiNetwork.removeDns(p.optString("id"));d[0].dismiss();network();})).setNegativeButton("Закрыть",null).show();
                 else new SheetDialog.Builder(a).setMessage(p.toString()).setPositiveButton("ОК",null).show();});}
         ui.note(body,registry.optString("error")+"\n"+registry.optString("routes"));d[0]=ui.present(body,true);
-    });}
-    public void xray(){run(()->{
-        LinearLayout body=ui.body("Xray / VLESS",true);JSONObject state=new JSONObject(AiNetwork.profiles());final Dialog[] d={null};
-        ui.note(body,"Профили зашифрованы. Импорт: vless:// ссылки или Xray JSON. Маршрут применяется только к этому приложению.");
-        ui.action(body,"Добавить профиль","Вставить ссылку или JSON",0xFF2863B8,()->form("Xray-профиль",new String[]{"Название","vless://… или JSON"},new String[]{"Мой профиль",""},v->{AiNetwork.importProfile(v[0],v[1]);d[0].dismiss();xray();}));
-        ui.action(body,"Загрузить файл профиля","JSON / TXT · до 512 КБ",0xFF2863B8,()->pick(IMPORT_XRAY,"*/*",false,""));
-        if(state.optBoolean("enabled"))ui.action(body,"Отключить Xray","Вернуться к обычному маршруту",0xFF713CB3,()->run(()->{AiNetwork.disable();d[0].dismiss();xray();}));
-        JSONArray list=state.getJSONArray("profiles");for(int i=0;i<list.length();i++){JSONObject p=list.getJSONObject(i);
-            ui.action(body,(p.optBoolean("active")?"✓ ":"")+p.optString("name"),p.optBoolean("active")?"Активен":"Выбрать профиль",0xFF14846C,()->new SheetDialog.Builder(a).setTitle(p.optString("name"))
-                .setItems(new String[]{"Подключить","Удалить"},(x,n)->{if(n==0)async("Запуск Xray",()->AiNetwork.enable(p.getString("id")),()->{d[0].dismiss();xray();});
-                    else run(()->{AiNetwork.removeProfile(p.getString("id"));d[0].dismiss();xray();});}).show());}
-        ui.note(body,state.optString("error"));d[0]=ui.present(body,true);
     });}
     public void memory(){run(()->{
         LinearLayout body=ui.body("Память",true);final Dialog[] d={null};
@@ -216,11 +203,10 @@ public final class AgentFeatureScreens {
     });}
     private void pick(int request,String type,boolean create,String name){if(!current())return;Intent i=request==LINK_FOLDER?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):new Intent(create?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type);if(create)i.putExtra(Intent.EXTRA_TITLE,name);a.startActivityForResult(i,request);}
     public boolean result(int request,int result,Intent data){
-        if(request<IMPORT_XRAY||request>EXPORT_HISTORY)return false;if(result!=Activity.RESULT_OK||data==null||data.getData()==null||!current())return true;
+        if(request<IMPORT_ZIP||request>EXPORT_HISTORY)return false;if(result!=Activity.RESULT_OK||data==null||data.getData()==null||!current())return true;
         Uri uri=data.getData();String workspace=pendingWorkspace;
         async("Импорт / экспорт",()->{
-            if(request==IMPORT_XRAY){String raw=read(uri,512*1024);AiNetwork.importProfile("Загруженный профиль",raw);}
-            else if(request==IMPORT_ZIP){WorkspaceEngine.importUri(a,workspaces.root(owner,workspace),workspace,uri);}
+            if(request==IMPORT_ZIP){WorkspaceEngine.importUri(a,workspaces.root(owner,workspace),workspace,uri);}
             else if(request==EXPORT_ZIP){try(OutputStream out=a.getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Файл недоступен");workspaces.exportZip(owner,workspace,out);}}
             else if(request==EXPORT_MEMORY){try(OutputStream out=a.getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Файл недоступен");out.write(memory.list(owner,wid()).toString(2).getBytes(StandardCharsets.UTF_8));}}
             else if(request==EXPORT_HISTORY){try(OutputStream out=a.getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Файл недоступен");out.write(projects.exportHistory(owner).toString(2).getBytes(StandardCharsets.UTF_8));}}
