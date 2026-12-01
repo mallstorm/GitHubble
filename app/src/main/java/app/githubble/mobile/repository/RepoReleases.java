@@ -81,6 +81,15 @@ public final class RepoReleases {
         try { api.delete(Gh.repo(repo) + "/releases/assets/" + id); } catch (GitHubApiClient.ApiException e) { if (e.statusCode != 404) throw e; }
     }
 
+    /** Adds a file to a release. An asset with the same name must be removed first, GitHub refuses duplicates. */
+    public static void uploadAsset(GitHubApiClient api, String repo, Release release, String name, String contentType, java.io.InputStream input, long length) throws Exception {
+        String clean = name == null ? "" : name.trim();
+        if (clean.isEmpty()) throw new IllegalArgumentException("У файла нет имени");
+        for (Asset existing : release.assets)
+            if (existing.name.equalsIgnoreCase(clean)) throw new IllegalArgumentException("В релизе уже есть файл «" + clean + "». Удалите его и загрузите заново.");
+        api.uploadReleaseAsset(Gh.repo(repo).substring("https://api.github.com/repos/".length()), release.id, clean, contentType, input, length);
+    }
+
     /** Notes that GitHub would generate for the tag: {title, body}. */
     public static String[] generateNotes(GitHubApiClient api, String repo, String tag, String target) throws Exception {
         JSONObject body = new JSONObject().put("tag_name", checkTag(tag));

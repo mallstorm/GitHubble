@@ -152,6 +152,7 @@ public class MainActivity extends Activity {
     private final ActionsScreens actionsScreens=new ActionsScreens(this);
     private final ActionsSecretsScreen actionsSecrets=new ActionsSecretsScreen(this);
     private final RepoSettingsScreens repoSettings=new RepoSettingsScreens(this);
+    private final IssueTools issueTools=new IssueTools(this);
     ActionsSecretsScreen actionsSecretsScreen(){return actionsSecrets;}
     /** The admin screen needs the repository's permissions and visibility, so they are loaded first. */
     void openRepositoryAdmin(String full){
@@ -428,6 +429,8 @@ public class MainActivity extends Activity {
         TrackingNotificationHelper.createChannel(this);
         BuildMonitor.createChannel(this);
         BuildMonitorJobService.reschedule(this);
+        app.githubble.mobile.inbox.InboxNotifier.createChannel(this);
+        app.githubble.mobile.inbox.InboxJobService.reschedule(this);
         if (!trackingDb.getDevelopers(true).isEmpty()) TrackingJobService.schedule(this, prefs.getInt("tracking_interval_hours", 6));
         io.execute(() -> { try { features.offlineQueue.processReady(api); } catch (Exception failure) { android.util.Log.w("GitHubble", "Offline queue run failed", failure); } });
         aiGithub.setMirror(new app.githubble.mobile.agent.GitHubAgentBridge.MirrorService() {
@@ -6893,6 +6896,9 @@ public class MainActivity extends Activity {
                 addAction(actions,"Редактировать",()->showIssueEditor(full,number,issue.optString("title",""),issue.optString("body",""),issue.optString("updated_at","")));
                 if(isSignedIn()){
                     addAction(actions,"Метки и участники",()->showIssueMetadataDialog(full,number,issue));
+                    final boolean isOpen="open".equals(state);final boolean isLocked=issue.optBoolean("locked",false);final Runnable again=()->showIssueDetail(full,number);
+                    addAction(actions,isOpen?"Закрыть":"Открыть снова",()->issueTools.setState(full,number,!isOpen,false,again));
+                    addAction(actions,isLocked?"Разблокировать":"Заблокировать",()->issueTools.lock(full,number,isLocked,false,again));
                     addAction(actions,"Открыть в Hubble Agent",()->agentAttachSelectedRepository(full));
                 }
                 addAction(actions,"👍 Реакция",()->postIssueReaction(full,number,"+1"));
@@ -6905,7 +6911,11 @@ public class MainActivity extends Activity {
                     JSONObject user=c.optJSONObject("user");String login=user==null?"GitHub":user.optString("login","GitHub");
                     LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);head.addView(text(login,13,true),new LinearLayout.LayoutParams(0,-2,1));TextView date=text(formatGitHubDate(c.optString("updated_at","")),10,false);date.setTextColor(MUTED);head.addView(date);b.addView(head);
                     b.addView(translatableMarkdownPanel("issue-comment:"+c.optLong("id",0),c.optString("body",""),c.optString("updated_at","")));
-                    Button react=button("👍");long commentId=c.optLong("id",0);react.setOnClickListener(v->postCommentReaction(full,commentId,"+1"));b.addView(react,new LinearLayout.LayoutParams(dp(74),dp(40)));card(b);
+                    LinearLayout tools=new LinearLayout(this);Button react=button("👍");long commentId=c.optLong("id",0);react.setOnClickListener(v->postCommentReaction(full,commentId,"+1"));tools.addView(react,new LinearLayout.LayoutParams(dp(74),dp(40)));
+                    if(isSignedIn()&&login.equalsIgnoreCase(getProfileLogin())){final String own=c.optString("body","");final Runnable again=()->showIssueDetail(full,number);
+                        Button edit=compactButton("Править");edit.setOnClickListener(v->issueTools.editComment(full,commentId,own,false,again));Button del=compactButton("Удалить");del.setOnClickListener(v->issueTools.deleteComment(full,commentId,false,again));
+                        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(96),dp(40));lp.setMargins(dp(8),0,0,0);tools.addView(edit,lp);tools.addView(del,lp);}
+                    b.addView(tools);card(b);
                 }
             });
         }catch(Exception e){runOnUiThread(() -> {if(!screenRequestCurrent(generation,account,destination))return;content.removeView(pb);errorCard("Не удалось открыть Issue",e.getMessage());});}});
@@ -7030,12 +7040,26 @@ public class MainActivity extends Activity {
                     addAction(actions,"Ревью",()->showPullReviewDialog(full,number));
                     addAction(actions,"Метки и участники",()->showIssueMetadataDialog(full,number,pull));
                     if("open".equals(pull.optString("state","open"))&&!pull.optBoolean("merged",false))addAction(actions,"Слить PR",()->showMergePullDialog(full,number,pull));
+                    final boolean prOpen="open".equals(pull.optString("state","open"));final boolean prMerged=pull.optBoolean("merged",false);final boolean prDraft=pull.optBoolean("draft",false);final String nodeId=pull.optString("node_id","");final Runnable again=()->showPullDetail(full,number);
+                    if(!prMerged)addAction(actions,prOpen?"Закрыть PR":"Открыть снова",()->issueTools.setState(full,number,!prOpen,true,again));
+                    if(prOpen&&!prMerged){
+                        addAction(actions,prDraft?"Готов к ревью":"Вернуть в черновик",()->issueTools.ready(nodeId,!prDraft,again));
+                        addAction(actions,"Запросить ревью",()->issueTools.reviewers(full,number,again));
+                        addAction(actions,"Обновить ветку",()->issueTools.updateBranch(full,number,again));
+                        if(!prDraft){final boolean autoOn=pull.optJSONObject("auto_merge")!=null;addAction(actions,autoOn?"Выключить автослияние":"Автослияние",()->issueTools.autoMerge(nodeId,autoOn,again));}
+                    }
+                    addAction(actions,pull.optBoolean("locked",false)?"Разблокировать":"Заблокировать",()->issueTools.lock(full,number,pull.optBoolean("locked",false),true,again));
+                    addAction(actions,"Ветки ревью",()->navigate(()->issueTools.threads(full,number)));
                 }
                 addAction(actions,"👍 Реакция",()->postIssueReaction(full,number,"+1"));
                 addAction(actions,"Открыть GitHub",()->openWeb(pull.optString("html_url","https://github.com/"+full+"/pull/"+number)));
                 content.addView(actions);
                 sectionTitle("Обсуждение: "+comments.length(),null);
-                for(int i=0;i<comments.length();i++){JSONObject c=comments.optJSONObject(i);if(c==null)continue;LinearLayout b=new LinearLayout(this);b.setOrientation(LinearLayout.VERTICAL);JSONObject u=c.optJSONObject("user");b.addView(text(u==null?"GitHub":u.optString("login","GitHub"),13,true));b.addView(translatableMarkdownPanel("pr-comment:"+c.optLong("id",0),c.optString("body",""),c.optString("updated_at","")));card(b);}
+                for(int i=0;i<comments.length();i++){JSONObject c=comments.optJSONObject(i);if(c==null)continue;LinearLayout b=new LinearLayout(this);b.setOrientation(LinearLayout.VERTICAL);JSONObject u=c.optJSONObject("user");b.addView(text(u==null?"GitHub":u.optString("login","GitHub"),13,true));b.addView(translatableMarkdownPanel("pr-comment:"+c.optLong("id",0),c.optString("body",""),c.optString("updated_at","")));
+                    if(isSignedIn()&&u!=null&&u.optString("login","").equalsIgnoreCase(getProfileLogin())){final long cid=c.optLong("id",0);final String own=c.optString("body","");final Runnable again=()->showPullDetail(full,number);LinearLayout tools=new LinearLayout(this);
+                        Button edit=compactButton("Править");edit.setOnClickListener(v->issueTools.editComment(full,cid,own,true,again));Button del=compactButton("Удалить");del.setOnClickListener(v->issueTools.deleteComment(full,cid,true,again));
+                        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(96),dp(40));lp.setMargins(0,0,dp(8),0);tools.addView(edit,lp);tools.addView(del,lp);b.addView(tools);}
+                    card(b);}
                 if(finalReviews.length()>0){sectionTitle("Ревью: "+finalReviews.length(),null);for(int i=0;i<finalReviews.length();i++){JSONObject r=finalReviews.optJSONObject(i);if(r==null)continue;LinearLayout b=new LinearLayout(this);b.setOrientation(LinearLayout.VERTICAL);JSONObject u=r.optJSONObject("user");b.addView(text((u==null?"GitHub":u.optString("login","GitHub"))+" · "+reviewStateLabel(r.optString("state","")),13,true));String body=r.optString("body","");if(!body.isEmpty())b.addView(translatableMarkdownPanel("pr-review:"+r.optLong("id",0),body,r.optString("submitted_at","")));card(b);}}
             });
         }catch(Exception e){runOnUiThread(() -> {if(!screenRequestCurrent(generation,account,destination))return;content.removeView(pb);errorCard("Не удалось открыть PR",e.getMessage());});}});
@@ -9932,13 +9956,24 @@ public class MainActivity extends Activity {
                 BuildMonitor.watched(this).size()+" проектов · уведомления, автоскачивание APK",
                 "сборки actions apk артефакты мониторинг автоскачивание wi-fi",
                 ()->navigate(this::showBuildMonitorSettings)));
+        watch.add(SettingsScreen.Item.toggle(R.drawable.ic_bell,"Уведомления об Issues и PR",
+                "Комментарии, ревью, упоминания и назначения, проверка примерно раз в 15 минут",
+                "issues pull request уведомления push комментарии ревью упоминания назначения",
+                new SettingsScreen.Toggle(){
+                    @Override public boolean get(){return app.githubble.mobile.inbox.InboxNotifier.enabled(MainActivity.this);}
+                    @Override public void set(boolean on){
+                        if(on&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+                            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},223);
+                        app.githubble.mobile.inbox.InboxNotifier.setEnabled(MainActivity.this,on);
+                    }
+                }));
         sections.add(watch);
         SettingsScreen.Section diagnostics=new SettingsScreen.Section("Если уведомления не приходят");
         diagnostics.add(SettingsScreen.Item.action(R.drawable.ic_settings,"Диагностика фоновых задач",
                 "JobScheduler, экономия батареи, MIUI/HyperOS",
                 "диагностика фон батарея jobscheduler miui hyperos автозапуск",
                 ()->navigate(this::showTrackingDiagnostics)));
-        diagnostics.note("Отдельные push-уведомления об Issues и Pull Requests пока не реализованы.");
+        diagnostics.note("Проверка Issues и Pull Requests идёт примерно раз в 15 минут (системный планировщик), мгновенных push нет. С токеном из «Уведомления GitHub» используется официальная лента, без него поиск по вашим задачам.");
         sections.add(diagnostics);
         return sections;
     }
@@ -11302,6 +11337,11 @@ public class MainActivity extends Activity {
         if(i != null && BuildMonitor.OPEN_ACTION.equals(i.getAction())){
             i.setAction(null);
             openRoot(this::showBuildCenter);
+            return;
+        }
+        if(i != null && app.githubble.mobile.inbox.InboxNotifier.OPEN_ACTION.equals(i.getAction())) {
+            i.setAction(null);
+            openRoot(this::showGitHubInbox);
             return;
         }
         if(i != null && "app.githubble.mobile.OPEN_TRACKING".equals(i.getAction())) {
