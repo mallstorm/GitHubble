@@ -36,7 +36,7 @@ public final class SecretsImport {
         } catch (CharacterCodingException e) {
             throw new IllegalArgumentException("Нужен текстовый файл в кодировке UTF-8");
         }
-        if (text.startsWith("﻿")) text = text.substring(1);
+        if (text.startsWith(String.valueOf((char) 0xFEFF))) text = text.substring(1);
         List<Entry> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         String[] lines = text.split("\r\n|\r|\n", -1);

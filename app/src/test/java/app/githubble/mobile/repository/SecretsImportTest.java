@@ -14,7 +14,7 @@ public final class SecretsImportTest {
     }
 
     @Test public void readsNamesAndValues() {
-        List<SecretsImport.Entry> list = parse("﻿# comment\r\n\r\nPASSWORD=abc \r\nexport KEY_B64 = TUlJ+/8= \nQUOTED=\"  spaced # kept \"\nSINGLE='a=b'");
+        List<SecretsImport.Entry> list = parse((char) 0xFEFF + "# comment\r\n\r\nPASSWORD=abc \r\nexport KEY_B64 = TUlJ+/8= \nQUOTED=\"  spaced # kept \"\nSINGLE='a=b'");
         assertEquals(4, list.size());
         assertEquals("PASSWORD", list.get(0).name); assertEquals("abc", list.get(0).value);
         assertEquals("KEY_B64", list.get(1).name); assertEquals("TUlJ+/8=", list.get(1).value);
