@@ -31,7 +31,7 @@ final class RepoSettingsOps {
 
     void releases(String full) {
         if (!k.open(full, "Релизы и теги", "Releases и Tags", () -> releases(full))) return;
-        k.note("Релизы и теги репозитория, как на вкладке Releases. Загрузка файлов в релиз здесь пока недоступна, их можно удалять.");
+        k.note("Релизы и теги репозитория, как на вкладке Releases. Файлы в релиз можно загружать и удалять; для загрузки нужна установленная версия GitHub App с правом Contents: Read and write.");
         k.action("+  Новый релиз", () -> releaseForm(full, ""));
         k.action("+  Новый тег", () -> tagForm(full));
         final LinearLayout releaseBox = section("Релизы");
@@ -46,6 +46,7 @@ final class RepoSettingsOps {
                 LinearLayout top = k.buttons(row), bottom = k.buttons(row);
                 k.small(top, "Править", () -> editRelease(full, r));
                 k.small(top, "Файлы", () -> assets(full, r));
+                k.small(top, "+ Файл", () -> uploadAsset(full, r));
                 k.small(top, "На сайте", () -> a.openWeb(r.url));
                 final Button del = k.small(bottom, "Удалить", () -> deleteRelease(full, r));
                 del.setTextColor(0xFFC34F48);
@@ -109,6 +110,39 @@ final class RepoSettingsOps {
         k.form("Удалить релиз?", "Удалить", form, "Contents", "Релиз удалён", () -> releases(full), () -> {
             final boolean alsoTag = tag.isChecked();
             return () -> RepoReleases.delete(a.api, full, r, alsoTag);
+        });
+    }
+
+    private void uploadAsset(String full, RepoReleases.Release r) {
+        a.pickFile(uri -> {
+            String picked = "file"; long size = -1;
+            try (android.database.Cursor c = a.getContentResolver().query(uri, null, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    int n = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME), z = c.getColumnIndex(android.provider.OpenableColumns.SIZE);
+                    if (n >= 0 && !c.isNull(n)) picked = c.getString(n);
+                    if (z >= 0 && !c.isNull(z)) size = c.getLong(z);
+                }
+            } catch (Exception ignored) { }
+            final String fileName = picked; final long knownSize = size; final String type = a.getContentResolver().getType(uri);
+            k.confirm("Загрузить «" + fileName + "»?", (knownSize > 0 ? RepoReleases.size(knownSize) + ". " : "") + "Файл будет добавлен в релиз " + r.tag + ".", "Загрузить",
+                () -> k.run("Contents", "Файл загружен", () -> releases(full), () -> {
+                    java.io.File spool = null;
+                    try {
+                        long length = knownSize; java.io.InputStream in;
+                        if (length > 0) in = a.getContentResolver().openInputStream(uri);
+                        else {
+                            spool = java.io.File.createTempFile("asset", ".bin", a.getCacheDir());
+                            try (java.io.InputStream src = a.getContentResolver().openInputStream(uri); java.io.OutputStream out = new java.io.FileOutputStream(spool)) {
+                                if (src == null) throw new java.io.IOException("Файл недоступен");
+                                byte[] buf = new byte[65536]; int n;
+                                while ((n = src.read(buf)) != -1) out.write(buf, 0, n);
+                            }
+                            length = spool.length(); in = new java.io.FileInputStream(spool);
+                        }
+                        try { RepoReleases.uploadAsset(a.api, full, r, fileName, type, in, length); }
+                        finally { if (in != null) in.close(); }
+                    } finally { if (spool != null) spool.delete(); }
+                }));
         });
     }
 

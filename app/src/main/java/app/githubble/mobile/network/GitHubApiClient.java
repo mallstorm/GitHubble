@@ -453,6 +453,53 @@ public final class GitHubApiClient {
     }finally{connection.disconnect();if(!success)target.delete();}
   }
 
+  /** Uploads one file to a release through uploads.github.com. The exact length is required by GitHub. */
+  public JSONObject uploadReleaseAsset(
+      String repository, long releaseId, String name, String contentType, InputStream input, long length)
+      throws Exception {
+    if (input == null) throw new IOException("Не удалось открыть выбранный файл");
+    if (length <= 0) throw new IOException("Файл пустой или его размер неизвестен");
+    if (length > 2000L * 1024 * 1024) throw new IOException("GitHub принимает файлы релиза до 2 ГБ");
+    GitHubSession s = capture();
+    String url =
+        "https://uploads.github.com/repos/"
+            + repository
+            + "/releases/"
+            + releaseId
+            + "/assets?name="
+            + java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20");
+    HttpURLConnection c = open("POST", url, s, true);
+    c.setReadTimeout(120000);
+    c.setDoOutput(true);
+    c.setFixedLengthStreamingMode(length);
+    c.setRequestProperty(
+        "Content-Type", contentType == null || contentType.isEmpty() ? "application/octet-stream" : contentType);
+    try {
+      long sent = 0;
+      try (OutputStream out = c.getOutputStream()) {
+        byte[] buffer = new byte[64 * 1024];
+        int n;
+        while ((n = input.read(buffer)) != -1) {
+          requireCurrent(s);
+          sent += n;
+          if (sent > length) throw new IOException("Файл изменился во время загрузки");
+          out.write(buffer, 0, n);
+        }
+      }
+      if (sent != length) throw new IOException("Файл прочитан не полностью");
+      int code = c.getResponseCode();
+      requireCurrent(s);
+      updateRateLimit(c);
+      String response =
+          readAll(code >= 200 && code < 300 ? c.getInputStream() : c.getErrorStream());
+      requireCurrent(s);
+      if (code >= 200 && code < 300) return json(response);
+      throw new ApiException(code, humanMessage(code, response), resetEpochSeconds);
+    } finally {
+      c.disconnect();
+    }
+  }
+
   public JSONObject postBase64Blob(String url, InputStream input, long maxBytes) throws Exception {
     if (input == null) throw new IOException("Не удалось открыть выбранный файл");
     GitHubSession s = capture();
