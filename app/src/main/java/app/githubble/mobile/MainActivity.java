@@ -9713,8 +9713,8 @@ public class MainActivity extends Activity {
         access.add(SettingsScreen.Item.action(R.drawable.ic_repository,"Мастер настройки зеркалирования",
                 "Контроллер, Client ID, Private Key · 6 шагов",
                 "mirror мастер секрет ключ variable зеркало",()->navigate(this::showMirrorSetupWizard)));
-        access.add(SettingsScreen.Item.action(R.drawable.ic_profile,"Профиль, ключи и Gists","Профиль, статус, email, SSH и GPG ключи, соцсети, Gists",
-                "профиль статус email ssh gpg ключи подпись соцсети gist gists",()->navigate(accountTools::hub)));
+        access.add(SettingsScreen.Item.action(R.drawable.ic_profile,"Профиль и сервисы GitHub","Профиль, ключи, Gists, Packages, Codespaces",
+                "профиль статус email ssh gpg ключи подпись соцсети gist gists packages codespaces",()->navigate(this::showAccountHub)));
         access.add(SettingsScreen.Item.action(R.drawable.ic_lock,"Управление аккаунтом и доступом","Блокировки, ограничения взаимодействия, права установок","",()->navigate(this::showAccountControls)));
         sections.add(access);
 
@@ -9984,6 +9984,31 @@ public class MainActivity extends Activity {
         diagnostics.note("Проверка Issues и Pull Requests идёт примерно раз в 15 минут (системный планировщик), мгновенных push нет. С токеном из «Уведомления GitHub» используется официальная лента, без него поиск по вашим задачам.");
         sections.add(diagnostics);
         return sections;
+    }
+
+    private void showAccountHub(){
+        setCurrentScreen(this::showAccountHub);
+        shell("Профиль и сервисы GitHub",false);
+        if(!isSignedIn()){accountRequiredCard("Подключите GitHub, чтобы управлять профилем.");return;}
+        List<SettingsScreen.Section> sections=new ArrayList<>();
+        SettingsScreen.Section profile=new SettingsScreen.Section("Профиль");
+        profile.add(SettingsScreen.Item.action(R.drawable.ic_profile,"Профиль","Имя, о себе, компания, место, сайт","профиль имя bio компания",()->navigate(accountTools::profile)));
+        profile.add(SettingsScreen.Item.action(R.drawable.ic_discussion,"Статус","Что вы сейчас делаете, режим «Занят»","статус эмодзи занят",()->navigate(accountTools::status)));
+        profile.add(SettingsScreen.Item.action(R.drawable.ic_globe,"Соцсети","Ссылки в профиле","соцсети ссылки twitter",()->navigate(accountTools::social)));
+        sections.add(profile);
+        SettingsScreen.Section keys=new SettingsScreen.Section("Почта и ключи");
+        keys.add(SettingsScreen.Item.action(R.drawable.ic_bell,"Email-адреса","Добавить, удалить, скрыть основной","email почта адрес",()->navigate(accountTools::emails)));
+        keys.add(SettingsScreen.Item.action(R.drawable.ic_lock,"SSH-ключи","Доступ к репозиториям по SSH","ssh ключ",()->navigate(()->accountTools.keys("SSH-ключи","keys","title","key","Название","Публичный ключ (ssh-ed25519 …)","Git SSH keys"))));
+        keys.add(SettingsScreen.Item.action(R.drawable.ic_lock,"GPG-ключи","Подпись коммитов GPG","gpg ключ подпись",()->navigate(()->accountTools.keys("GPG-ключи","gpg_keys","name","armored_public_key","Название","Публичный ключ (-----BEGIN PGP PUBLIC KEY BLOCK-----)","GPG keys"))));
+        keys.add(SettingsScreen.Item.action(R.drawable.ic_lock,"Ключи подписи коммитов","SSH-ключи для подписи","подпись коммитов ssh signing",()->navigate(()->accountTools.keys("Ключи подписи","ssh_signing_keys","title","key","Название","Публичный ключ (ssh-ed25519 …)","SSH signing keys"))));
+        sections.add(keys);
+        SettingsScreen.Section services=new SettingsScreen.Section("Данные и сервисы");
+        services.add(SettingsScreen.Item.action(R.drawable.ic_history,"Gists","Заметки и сниппеты","gist gists сниппет",()->navigate(accountTools::gists)));
+        services.add(SettingsScreen.Item.action(R.drawable.ic_release,"Packages","Пакеты и версии","packages пакеты ghcr npm",()->navigate(boardTools::packages)));
+        services.add(SettingsScreen.Item.action(R.drawable.ic_agent_link,"Codespaces","Запуск, остановка, удаление","codespaces",()->navigate(boardTools::codespaces)));
+        services.note("Нужны пользовательские права GitHub App: Profile, Email addresses, Git SSH keys, GPG keys, SSH signing keys, Gists, Packages, Codespaces. После включения прав выйдите из аккаунта в приложении и войдите снова.");
+        sections.add(services);
+        new SettingsScreen(this,content,settingsPalette()).renderPage(null,tileColors[3],sections);
     }
 
     private void showSettingsNotifications(){
