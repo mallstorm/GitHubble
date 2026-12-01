@@ -27,21 +27,6 @@ final class AccountTools {
         return true;
     }
 
-    void hub() {
-        if (!begin("Профиль, ключи и Gists", this::hub)) return;
-        k.note("Всё, что обычно делают в настройках аккаунта на сайте. Нужны пользовательские права GitHub App: Profile, Email addresses, Git SSH keys, GPG keys, SSH signing keys, Gists. После включения прав выйдите из аккаунта в приложении и войдите снова.");
-        k.action("Профиль", this::profile);
-        k.action("Статус", this::status);
-        k.action("Email-адреса", this::emails);
-        k.action("SSH-ключи", () -> keys("SSH-ключи", "keys", "title", "key", "Название", "Публичный ключ (ssh-ed25519 …)", "Git SSH keys"));
-        k.action("GPG-ключи", () -> keys("GPG-ключи", "gpg_keys", "name", "armored_public_key", "Название", "Публичный ключ (-----BEGIN PGP PUBLIC KEY BLOCK-----)", "GPG keys"));
-        k.action("Ключи подписи коммитов", () -> keys("Ключи подписи", "ssh_signing_keys", "title", "key", "Название", "Публичный ключ (ssh-ed25519 …)", "SSH signing keys"));
-        k.action("Соцсети в профиле", this::social);
-        k.action("Gists", this::gists);
-        k.action("Packages", a.boardTools::packages);
-        k.action("Codespaces", a.boardTools::codespaces);
-    }
-
     // ---- Profile and status -------------------------------------------------------------------------------------
 
     void profile() {
@@ -148,7 +133,7 @@ final class AccountTools {
 
     // ---- SSH, GPG, signing keys ---------------------------------------------------------------------------------
 
-    private void keys(String title, String path, String nameField, String keyField, String nameHint, String keyHint, String permission) {
+    void keys(String title, String path, String nameField, String keyField, String nameHint, String keyHint, String permission) {
         if (!begin(title, () -> keys(title, path, nameField, keyField, nameHint, keyHint, permission))) return;
         final Runnable self = () -> keys(title, path, nameField, keyField, nameHint, keyHint, permission);
         k.action("+  Добавить", () -> {
