@@ -37,12 +37,16 @@ public final class Gh {
     public static int status(Exception error) { return error instanceof GitHubApiClient.ApiException ? ((GitHubApiClient.ApiException) error).statusCode : 0; }
 
     /** Names the GitHub App permission that is most likely missing, so the user knows exactly what to switch on. */
+    private static final java.util.Set<String> USER_RIGHTS = new java.util.HashSet<>(java.util.Arrays.asList("Watching", "Profile", "Email addresses", "Git SSH keys", "GPG keys", "SSH signing keys", "Gists", "Starring", "Followers", "Interaction limits", "Block another user"));
+
     public static String explain(Exception error, String permission) {
         int code = status(error);
         if (code == 401) return "Сессия GitHub истекла. Войдите в аккаунт заново (Настройки → Аккаунт).";
         if (code == 403 || code == 404) {
             if (error instanceof GitHubApiClient.ApiException && ((GitHubApiClient.ApiException) error).rateLimited)
                 return "Лимит запросов GitHub исчерпан. Подождите немного и повторите.";
+            if (USER_RIGHTS.contains(permission)) return "GitHub не разрешил действие (HTTP " + code + "). «" + permission + "» — пользовательское право GitHub App. Проверьте: 1) право включено в настройках приложения (Permissions → Account permissions); "
+                + "2) после этого выйдите из аккаунта в GiHubble и войдите снова (Настройки → Аккаунт), подтвердив новые права на странице GitHub: токен получает их только при новом входе.";
             String raw = String.valueOf(error.getMessage()).toLowerCase(java.util.Locale.ROOT);
             if (raw.contains("upgrade") || raw.contains("advanced security") || raw.contains("not available for")) return "Эта функция недоступна для репозитория на текущем тарифе GitHub (приватный репозиторий, нужен платный план или Advanced Security). Ответ GitHub: " + error.getMessage();
             return "GitHub не разрешил действие (HTTP " + code + "). Проверьте по порядку: 1) у GitHub App включено право «" + permission + "» — Read and write (GitHub App → Permissions → Repository permissions); "

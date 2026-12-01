@@ -56,6 +56,7 @@ final class SettingsKit {
                 a.runOnUiThread(() -> {
                     if (generation != a.screenGeneration.get() || host != a.content) return;
                     status.setVisibility(View.GONE);
+                    if (status.getParent() instanceof View && status.getParent() != host) ((View) status.getParent()).setVisibility(View.GONE);
                     shown.show(value);
                 });
             } catch (Exception error) {

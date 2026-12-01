@@ -22,6 +22,20 @@ final class RepoInfoTools {
         return box;
     }
 
+    private <T> void into(LinearLayout box, String permission, SettingsKit.Loader<T> loader, SettingsKit.Show<T> shown) {
+        final long generation = a.screenGeneration.get();
+        final LinearLayout host = a.content;
+        a.io.execute(() -> {
+            try {
+                final T value = loader.load();
+                a.runOnUiThread(() -> { if (generation == a.screenGeneration.get() && host == a.content) shown.show(value); });
+            } catch (Exception error) {
+                final String text = Gh.explain(error, permission);
+                a.runOnUiThread(() -> { if (generation == a.screenGeneration.get() && host == a.content) k.line(box, text, 12, false, 0xFFC34F48); });
+            }
+        });
+    }
+
     void info(String full) {
         a.setCurrentScreen(() -> info(full));
         a.shell("О репозитории", true);
@@ -31,14 +45,14 @@ final class RepoInfoTools {
         final LinearLayout communityBox = section("Профиль сообщества");
         final LinearLayout peopleBox = section("Участники");
         final LinearLayout starBox = section("Поставили звезду");
-        if (watchBox != null) k.load("Watching", () -> watchState(full), state -> {
+        if (watchBox != null) into(watchBox, "Watching", () -> watchState(full), state -> {
             k.line(watchBox, "all".equals(state) ? "Вы следите за всеми событиями." : "ignored".equals(state) ? "Уведомления отключены." : "Уведомления только о том, где вы участвуете или вас упомянули.", 13, false, a.TEXT);
             LinearLayout row = k.buttons(watchBox);
             k.small(row, "За всем", () -> setWatch(full, true, false));
             k.small(row, "По умолчанию", () -> k.run("Watching", "Подписка сброшена", () -> info(full), () -> a.api.delete(Gh.repo(full) + "/subscription")));
             k.small(row, "Игнорировать", () -> setWatch(full, false, true));
         });
-        k.load("Metadata", () -> a.api.getJson(Gh.repo(full) + "/languages"), langs -> {
+        into(langBox, "Metadata", () -> a.api.getJson(Gh.repo(full) + "/languages"), langs -> {
             long total = 0; List<String> names = new ArrayList<>();
             java.util.Iterator<String> it = langs.keys();
             while (it.hasNext()) { String n = it.next(); names.add(n); total += langs.optLong(n); }
@@ -47,14 +61,14 @@ final class RepoInfoTools {
             for (int i = 0; i < Math.min(8, names.size()); i++)
                 k.line(langBox, names.get(i) + " · " + String.format(java.util.Locale.US, "%.1f%%", 100.0 * langs.optLong(names.get(i)) / total), 13, false, a.TEXT);
         });
-        k.load("Metadata", () -> a.api.getJson(Gh.repo(full) + "/community/profile"), c -> {
+        into(communityBox, "Metadata", () -> a.api.getJson(Gh.repo(full) + "/community/profile"), c -> {
             k.line(communityBox, "Заполненность: " + c.optInt("health_percentage") + "%", 14, true, a.TEXT);
             JSONObject files = c.optJSONObject("files");
             String[][] items = {{"readme", "README"}, {"license", "Лицензия"}, {"contributing", "CONTRIBUTING"}, {"code_of_conduct", "Кодекс поведения"}, {"issue_template", "Шаблон Issue"}, {"pull_request_template", "Шаблон PR"}};
             for (String[] it : items) k.line(communityBox, (files != null && !files.isNull(it[0]) ? "✓ " : "✗ ") + it[1], 13, false, files != null && !files.isNull(it[0]) ? a.TEXT : a.MUTED);
         });
-        k.load("Metadata", () -> people(a.api, Gh.repo(full) + "/contributors?per_page=30"), list -> fill(peopleBox, list, "Участников нет.", true));
-        k.load("Metadata", () -> people(a.api, Gh.repo(full) + "/stargazers?per_page=30"), list -> fill(starBox, list, "Звёзд пока нет.", false));
+        into(peopleBox, "Metadata", () -> people(a.api, Gh.repo(full) + "/contributors?per_page=30"), list -> fill(peopleBox, list, "Участников нет.", true));
+        into(starBox, "Metadata", () -> people(a.api, Gh.repo(full) + "/stargazers?per_page=30"), list -> fill(starBox, list, "Звёзд пока нет.", false));
     }
 
     private static String watchState(String full, GitHubApiClient api) throws Exception {
