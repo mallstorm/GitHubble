@@ -42,7 +42,7 @@ jobs:
           from zipfile import ZipFile
           with ZipFile('app/build/outputs/apk/debug/app-debug.apk') as apk:
               libs = [p for p in apk.namelist() if p.startswith('lib/') and p.endswith('.so')]
-              assert 'lib/arm64-v8a/libgojni.so' in libs
+              assert 'lib/arm64-v8a/libsodium.so' in libs
               assert all(p.startswith('lib/arm64-v8a/') for p in libs)
           PY
           mkdir -p stage3-artifacts

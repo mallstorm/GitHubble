@@ -176,7 +176,7 @@ jobs:
           path = "app/build/outputs/apk/debug/app-debug.apk"
           with ZipFile(path) as apk:
               libs = [name for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")]
-              assert "lib/arm64-v8a/libgojni.so" in libs and all(name.startswith("lib/arm64-v8a/") for name in libs), libs
+              assert "lib/arm64-v8a/libsodium.so" in libs and all(name.startswith("lib/arm64-v8a/") for name in libs), libs
           print("Final PR APK: arm64-v8a only")
           PY
           mkdir -p dist-pr
