@@ -4002,9 +4002,6 @@ public class MainActivity extends Activity {
 
     private boolean inboxShowRead=false;
 
-    /** Client for the classic token saved in the Inbox, or null; Gists and notifications need it. */
-    GitHubApiClient gistClient(){String t=inboxToken();return t.isEmpty()?null:new GitHubApiClient(secureStore,null,t);}
-    void openTokenDialog(){showInboxTokenDialog();}
     void openProfile(String login){navigate(()->showDeveloperProfile(login));}
     private String inboxToken(){return secureStore.get("inbox_token_"+currentAccountId());}
 
@@ -4160,7 +4157,7 @@ public class MainActivity extends Activity {
     private void showInboxTokenDialog(){
         final String account=currentAccountId();
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(20),dp(8),dp(20),0);
-        TextView help=text("Нужен классический токен (Personal access token classic) со scope notifications (для уведомлений) и gist (для Gists, по желанию). Токен хранится в защищённом хранилище и используется только для Inbox.",13,false);
+        TextView help=text("Нужен классический токен (Personal access token classic) только со scope notifications (других прав не нужно). Токен хранится в защищённом хранилище и используется только для Inbox.",13,false);
         form.addView(help);
         EditText input=new EditText(this);input.setSingleLine(true);input.setHint("ghp_…");
         input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);

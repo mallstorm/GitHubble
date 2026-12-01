@@ -12,7 +12,7 @@ import org.json.JSONObject;
 
 /** Account-level screens that used to need the website: profile, status, emails, SSH/GPG/signing keys, social links and Gists. */
 final class AccountTools {
-    private static final String GIST_RIGHT = "gist (scope классического токена)";
+    private static final String GIST_RIGHT = "Gists";
     private final MainActivity a;
     private final SettingsKit k;
 
@@ -29,7 +29,7 @@ final class AccountTools {
 
     void hub() {
         if (!begin("Профиль, ключи и Gists", this::hub)) return;
-        k.note("Всё, что обычно делают в настройках аккаунта на сайте. Часть разделов требует прав GitHub App (Profile, Email addresses, Git SSH keys, GPG keys, SSH signing keys); Gists работают только с классическим токеном со scope gist.");
+        k.note("Всё, что обычно делают в настройках аккаунта на сайте. Нужны пользовательские права GitHub App: Profile, Email addresses, Git SSH keys, GPG keys, SSH signing keys, Gists. После включения прав выйдите из аккаунта в приложении и войдите снова.");
         k.action("Профиль", this::profile);
         k.action("Статус", this::status);
         k.action("Email-адреса", this::emails);
@@ -212,17 +212,9 @@ final class AccountTools {
 
     // ---- Gists --------------------------------------------------------------------------------------------------
 
-    private boolean needGistToken(GitHubApiClient c) {
-        if (c != null) return false;
-        k.note("Gists недоступны токену GitHub App, это ограничение GitHub. Сохраните классический токен со scope gist (тот же, что для уведомлений), и раздел заработает.");
-        k.action("Указать токен", a::openTokenDialog);
-        return true;
-    }
-
     void gists() {
         if (!begin("Gists", this::gists)) return;
-        final GitHubApiClient c = a.gistClient();
-        if (needGistToken(c)) return;
+        final GitHubApiClient c = a.api;
         k.action("+  Новый Gist", this::newGist);
         k.load(GIST_RIGHT, () -> Gh.array(c, "https://api.github.com/gists?per_page=50"), list -> {
             if (list.length() == 0) k.note("Gists пока нет.");
@@ -248,8 +240,7 @@ final class AccountTools {
     }
 
     private void newGist() {
-        final GitHubApiClient c = a.gistClient();
-        if (c == null) { a.toast("Нужен токен со scope gist"); return; }
+        final GitHubApiClient c = a.api;
         LinearLayout form = k.form();
         final EditText description = k.field(form, "Описание", "", false);
         final EditText file = k.field(form, "Имя файла, например notes.md", "", false);
@@ -267,8 +258,7 @@ final class AccountTools {
 
     void gist(String id) {
         if (!begin("Gist", () -> gist(id))) return;
-        final GitHubApiClient c = a.gistClient();
-        if (needGistToken(c)) return;
+        final GitHubApiClient c = a.api;
         final Runnable self = () -> gist(id);
         k.load(GIST_RIGHT, () -> c.getJsonFresh("https://api.github.com/gists/" + id), g -> {
             LinearLayout head = k.entry();
