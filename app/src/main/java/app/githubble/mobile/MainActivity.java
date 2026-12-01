@@ -153,6 +153,8 @@ public class MainActivity extends Activity {
     private final ActionsSecretsScreen actionsSecrets=new ActionsSecretsScreen(this);
     private final RepoSettingsScreens repoSettings=new RepoSettingsScreens(this);
     private final IssueTools issueTools=new IssueTools(this);
+    private final RepoInfoTools repoInfo=new RepoInfoTools(this);
+    private final AccountTools accountTools=new AccountTools(this);
     ActionsSecretsScreen actionsSecretsScreen(){return actionsSecrets;}
     /** The admin screen needs the repository's permissions and visibility, so they are loaded first. */
     void openRepositoryAdmin(String full){
@@ -4000,6 +4002,10 @@ public class MainActivity extends Activity {
 
     private boolean inboxShowRead=false;
 
+    /** Client for the classic token saved in the Inbox, or null; Gists and notifications need it. */
+    GitHubApiClient gistClient(){String t=inboxToken();return t.isEmpty()?null:new GitHubApiClient(secureStore,null,t);}
+    void openTokenDialog(){showInboxTokenDialog();}
+    void openProfile(String login){navigate(()->showDeveloperProfile(login));}
     private String inboxToken(){return secureStore.get("inbox_token_"+currentAccountId());}
 
     private Set<String> inboxReadKeys(){return new HashSet<>(prefs.getStringSet("inbox_read_"+currentAccountId(),new HashSet<String>()));}
@@ -4154,7 +4160,7 @@ public class MainActivity extends Activity {
     private void showInboxTokenDialog(){
         final String account=currentAccountId();
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(20),dp(8),dp(20),0);
-        TextView help=text("Нужен классический токен (Personal access token classic) только со scope notifications (других прав не нужно). Токен хранится в защищённом хранилище и используется только для Inbox.",13,false);
+        TextView help=text("Нужен классический токен (Personal access token classic) со scope notifications (для уведомлений) и gist (для Gists, по желанию). Токен хранится в защищённом хранилище и используется только для Inbox.",13,false);
         form.addView(help);
         EditText input=new EditText(this);input.setSingleLine(true);input.setHint("ghp_…");
         input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -5654,6 +5660,7 @@ public class MainActivity extends Activity {
             GridLayout actions=new GridLayout(this);actions.setColumnCount(adaptiveColumns(2));
             repoActionCard(actions,R.drawable.ic_repository,"Ветка: "+branch,"Выбрать ветку",()->showBranchChooser(full,branch));
             repoActionCard(actions,R.drawable.ic_profile,"Профиль","@"+owner,()->navigate(()->showDeveloperProfile(owner)));
+            repoActionCard(actions,R.drawable.ic_star,"О репозитории","Следить, языки, люди",()->navigate(()->repoInfo.info(full)));
             repoActionCard(actions,R.drawable.ic_history,trackingDb.isTracked(owner)?"Не отслеживать":"Отслеживать","Активность автора",()->toggleDeveloperTracking(owner));
             if(isSignedIn()){
                 if(starred!=null)repoActionCard(actions,R.drawable.ic_star,starred?"★ Убрать звезду":"☆ Поставить звезду","GitHub Stars",()->toggleRepositoryStar(full,starred));
@@ -9707,6 +9714,8 @@ public class MainActivity extends Activity {
         access.add(SettingsScreen.Item.action(R.drawable.ic_repository,"Мастер настройки зеркалирования",
                 "Контроллер, Client ID, Private Key · 6 шагов",
                 "mirror мастер секрет ключ variable зеркало",()->navigate(this::showMirrorSetupWizard)));
+        access.add(SettingsScreen.Item.action(R.drawable.ic_profile,"Профиль, ключи и Gists","Профиль, статус, email, SSH и GPG ключи, соцсети, Gists",
+                "профиль статус email ssh gpg ключи подпись соцсети gist gists",()->navigate(accountTools::hub)));
         access.add(SettingsScreen.Item.action(R.drawable.ic_lock,"Управление аккаунтом и доступом","Блокировки, ограничения взаимодействия, права установок","",()->navigate(this::showAccountControls)));
         sections.add(access);
 
