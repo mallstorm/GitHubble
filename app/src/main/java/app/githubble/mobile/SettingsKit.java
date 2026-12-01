@@ -66,6 +66,21 @@ final class SettingsKit {
         });
     }
 
+    /** Like {@link #load} but without a status card: the result, or the error text, goes into {@code box}. */
+    <T> void into(LinearLayout box, String permission, Loader<T> loader, Show<T> shown) {
+        final long generation = a.screenGeneration.get();
+        final LinearLayout host = a.content;
+        a.io.execute(() -> {
+            try {
+                final T value = loader.load();
+                a.runOnUiThread(() -> { if (generation == a.screenGeneration.get() && host == a.content) shown.show(value); });
+            } catch (Exception error) {
+                final String text = Gh.explain(error, permission);
+                a.runOnUiThread(() -> { if (generation == a.screenGeneration.get() && host == a.content) line(box, text, 12, false, 0xFFC34F48); });
+            }
+        });
+    }
+
     /** Runs a write off the UI thread, then refreshes through {@code then}. */
     void run(String permission, String done, Runnable then, Job job) {
         a.io.execute(() -> {

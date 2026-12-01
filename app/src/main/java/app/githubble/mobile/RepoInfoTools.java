@@ -45,6 +45,7 @@ final class RepoInfoTools {
         final LinearLayout communityBox = section("Профиль сообщества");
         final LinearLayout peopleBox = section("Участники");
         final LinearLayout starBox = section("Поставили звезду");
+        final LinearLayout runnerBox = a.isSignedIn() ? section("Self-hosted runners") : null;
         if (watchBox != null) into(watchBox, "Watching", () -> watchState(full), state -> {
             k.line(watchBox, "all".equals(state) ? "Вы следите за всеми событиями." : "ignored".equals(state) ? "Уведомления отключены." : "Уведомления только о том, где вы участвуете или вас упомянули.", 13, false, a.TEXT);
             LinearLayout row = k.buttons(watchBox);
@@ -68,6 +69,21 @@ final class RepoInfoTools {
             for (String[] it : items) k.line(communityBox, (files != null && !files.isNull(it[0]) ? "✓ " : "✗ ") + it[1], 13, false, files != null && !files.isNull(it[0]) ? a.TEXT : a.MUTED);
         });
         into(peopleBox, "Metadata", () -> people(a.api, Gh.repo(full) + "/contributors?per_page=30"), list -> fill(peopleBox, list, "Участников нет.", true));
+        if (runnerBox != null) into(runnerBox, "Administration", () -> a.api.getJsonFresh(Gh.repo(full) + "/actions/runners?per_page=50"), data -> {
+            JSONArray list = data.optJSONArray("runners");
+            if (list == null || list.length() == 0) k.line(runnerBox, "Собственных раннеров нет.", 13, false, a.MUTED);
+            else for (int i = 0; i < list.length(); i++) {
+                final JSONObject r = list.optJSONObject(i);
+                if (r == null) continue;
+                LinearLayout row = k.entry();
+                k.line(row, r.optString("name") + " · " + r.optString("status") + (r.optBoolean("busy") ? " · занят" : ""), 14, true, a.TEXT);
+                k.line(row, r.optString("os"), 12, false, a.MUTED);
+                final android.widget.Button del = k.small(k.buttons(row), "Удалить", () -> k.confirm("Удалить раннер?", r.optString("name"), "Удалить",
+                    () -> k.run("Administration", "Раннер удалён", () -> info(full), () -> a.api.delete(Gh.repo(full) + "/actions/runners/" + r.optLong("id")))));
+                del.setTextColor(0xFFC34F48);
+                runnerBox.addView(row);
+            }
+        });
         into(starBox, "Metadata", () -> people(a.api, Gh.repo(full) + "/stargazers?per_page=30"), list -> fill(starBox, list, "Звёзд пока нет.", false));
     }
 

@@ -38,6 +38,8 @@ final class AccountTools {
         k.action("Ключи подписи коммитов", () -> keys("Ключи подписи", "ssh_signing_keys", "title", "key", "Название", "Публичный ключ (ssh-ed25519 …)", "SSH signing keys"));
         k.action("Соцсети в профиле", this::social);
         k.action("Gists", this::gists);
+        k.action("Packages", a.boardTools::packages);
+        k.action("Codespaces", a.boardTools::codespaces);
     }
 
     // ---- Profile and status -------------------------------------------------------------------------------------
