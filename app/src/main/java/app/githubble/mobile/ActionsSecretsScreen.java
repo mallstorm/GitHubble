@@ -10,12 +10,17 @@ import android.widget.TextView;
 import app.githubble.mobile.agent.ReleaseSigning;
 import app.githubble.mobile.repository.RepoSecrets;
 import app.githubble.mobile.repository.RepoSecrets.Kind;
+import app.githubble.mobile.repository.SecretsImport;
 import app.githubble.mobile.ui.SheetDialog;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /** Repository «Секреты и переменные»: Actions secrets and variables, Dependabot secrets and the Android signing key, all on the phone. */
 final class ActionsSecretsScreen {
@@ -83,6 +88,12 @@ final class ActionsSecretsScreen {
         Button add = a.button(kind.variable ? "+  Новая переменная" : "+  Новый секрет");
         add.setOnClickListener(v -> editDialog(full, kind, env, null, null, () -> show(full, segment, env)));
         a.content.addView(add, new LinearLayout.LayoutParams(-1, a.dp(50)));
+        if (!kind.variable) {
+            Button importFile = a.compactButton("📥  Импорт из TXT");
+            importFile.setOnClickListener(v -> pickImport(full, kind, env, () -> show(full, segment, env)));
+            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, a.dp(46)); ip.setMargins(0, a.dp(8), 0, 0);
+            a.content.addView(importFile, ip);
+        }
 
         final TextView status = a.text("Загружаем список…", 12, false);
         status.setTextColor(a.MUTED); a.card(status);
@@ -101,6 +112,73 @@ final class ActionsSecretsScreen {
                 final String text = RepoSecrets.explain(error, kind, env);
                 a.runOnUiThread(() -> { if (generation == a.screenGeneration.get() && host == a.content) { status.setText(text); status.setTextColor(0xFFC34F48); } });
             }
+        });
+    }
+
+    // ---- import from a text file ----------------------------------------------------------------------------------
+
+    /** Reads NAME=VALUE lines on the phone, shows the names for confirmation, then writes them one by one. */
+    private void pickImport(String full, Kind kind, String env, Runnable reload) {
+        final String account = a.currentAccountId();
+        a.pickFile(uri -> a.io.execute(() -> {
+            final List<SecretsImport.Entry> entries;
+            try {
+                byte[] bytes = read(uri, SecretsImport.MAX_FILE_BYTES, "Файл больше 256 КБ — это не похоже на список секретов");
+                try { entries = SecretsImport.parse(bytes); } finally { Arrays.fill(bytes, (byte) 0); }
+            } catch (Exception e) {
+                final String m = e instanceof IllegalArgumentException ? e.getMessage() : "Не удалось прочитать файл";
+                a.runOnUiThread(() -> a.errorDialog("Импорт не выполнен", m));
+                return;
+            }
+            final Set<String> present = new HashSet<>();
+            try {
+                if (!account.equals(a.currentAccountId())) throw new IllegalStateException("Аккаунт был переключён. Выберите файл ещё раз.");
+                for (RepoSecrets.Item i : RepoSecrets.list(a.api, full, kind, env)) present.add(i.name.toUpperCase(Locale.ROOT));
+            } catch (Exception e) {
+                final String m = RepoSecrets.explain(e, kind, env);
+                a.runOnUiThread(() -> a.errorDialog("Импорт не выполнен", m));
+                return;
+            }
+            a.runOnUiThread(() -> previewImport(full, kind, env, account, entries, present, reload));
+        }));
+    }
+
+    private void previewImport(String full, Kind kind, String env, String account, List<SecretsImport.Entry> entries, Set<String> present, Runnable reload) {
+        if (!account.equals(a.currentAccountId())) { a.errorDialog("Импорт отменён", "Аккаунт был переключён. Выберите файл ещё раз."); return; }
+        String target = env != null ? "секреты окружения " + env : kind == Kind.DEPENDABOT_SECRET ? "секреты Dependabot" : kind == Kind.CODESPACES_SECRET ? "секреты Codespaces" : "секреты Actions";
+        StringBuilder text = new StringBuilder("Куда: ").append(full).append(", ").append(target)
+            .append(".\nНайдено: ").append(entries.size()).append(". Значения скрыты.\n");
+        int replaced = 0;
+        for (SecretsImport.Entry entry : entries) {
+            boolean exists = present.contains(entry.name.toUpperCase(Locale.ROOT));
+            if (exists) replaced++;
+            text.append('\n').append(entry.name).append(exists ? " — заменит" : " — новый");
+        }
+        if (replaced > 0) text.append("\n\nБудет заменено: ").append(replaced).append(". Прежние значения вернуть нельзя.");
+        new SheetDialog.Builder(a).setTitle("Импорт из файла").setMessage(text.toString())
+            .setPositiveButton("Записать", (d, w) -> writeImport(full, kind, env, account, entries, reload))
+            .setNegativeButton("Отмена", null).show();
+    }
+
+    private void writeImport(String full, Kind kind, String env, String account, List<SecretsImport.Entry> entries, Runnable reload) {
+        final long generation = a.screenGeneration.get();
+        a.toast("Записываем секреты…");
+        a.io.execute(() -> {
+            int saved = 0;
+            String failure = null;
+            for (SecretsImport.Entry entry : entries) {
+                if (!account.equals(a.currentAccountId())) { failure = "Аккаунт был переключён — запись остановлена."; break; }
+                try { RepoSecrets.putSecret(a.api, full, kind, env, entry.name, entry.value); saved++; }
+                catch (Exception e) { failure = "Не записан " + entry.name + ": " + RepoSecrets.explain(e, kind, env); break; }
+            }
+            final String result = "Записано: " + saved + " из " + entries.size() + "." + (failure == null
+                ? "\n\nФайл с секретами уберите из «Загрузок» в надёжное место."
+                : "\n\n" + failure + "\nСекреты после него не записывались. Импорт того же файла можно повторить.");
+            final boolean complete = failure == null;
+            a.runOnUiThread(() -> {
+                if (generation == a.screenGeneration.get() && account.equals(a.currentAccountId())) reload.run();
+                a.errorDialog(complete ? "Секреты записаны" : "Импорт остановлен", result);
+            });
         });
     }
 
@@ -187,12 +265,16 @@ final class ActionsSecretsScreen {
     }
 
     private byte[] read(android.net.Uri uri) throws Exception {
+        return read(uri, 64 * 1024, "Файл больше 64 КБ — GitHub ограничивает секрет 48 КБ");
+    }
+
+    private byte[] read(android.net.Uri uri, int limit, String tooBig) throws Exception {
         try (InputStream in = a.getContentResolver().openInputStream(uri); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             if (in == null) throw new IllegalStateException("Файл недоступен");
             byte[] buffer = new byte[8192]; int n, total = 0;
             while ((n = in.read(buffer)) != -1) {
                 total += n;
-                if (total > 64 * 1024) throw new IllegalArgumentException("Файл больше 64 КБ — GitHub ограничивает секрет 48 КБ");
+                if (total > limit) throw new IllegalArgumentException(tooBig);
                 out.write(buffer, 0, n);
             }
             return out.toByteArray();
