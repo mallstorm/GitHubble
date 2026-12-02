@@ -400,6 +400,7 @@ public final class ActivityScreen {
     private String category(JSONObject event){
         String kind=event.optString("kind","Event");
         String type=event.optString("event_type","");
+        if("Build".equals(kind)||"WorkflowRunEvent".equals(type))return "Сборки";
         if("PullRequest".equals(kind)||type.contains("PullRequest"))return "PR";
         if("Issue".equals(kind)||"IssuesEvent".equals(type)||"IssueCommentEvent".equals(type))return "Issues";
         if(type.contains("Discussion"))return "Обсуждения";
@@ -415,21 +416,28 @@ public final class ActivityScreen {
         int res= "PR".equals(kind)?R.drawable.ic_pull_request:
                 "Issues".equals(kind)?R.drawable.ic_issue:
                 "Обсуждения".equals(kind)?R.drawable.ic_discussion:
-                "Релизы".equals(kind)?R.drawable.ic_release:R.drawable.ic_repository;
+                "Релизы".equals(kind)?R.drawable.ic_release:
+                "Сборки".equals(kind)?R.drawable.ic_android:
+                "Star".equals(event.optString("event_type","").replace("WatchEvent","Star"))?R.drawable.ic_star:R.drawable.ic_repository;
+        if("Сборки".equals(kind)){
+            String conclusion=event.optString("conclusion","");
+            if("completed".equals(event.optString("status","completed")))
+                tint="success".equals(conclusion)?GREEN_ADD:"failure".equals(conclusion)?RED_DEL:0xFF7A8794;
+        }
         final String key=Integer.toString(event.toString().hashCode());
         boolean open=expanded.contains(key);
 
         LinearLayout tile=vertical();
         tile.setBackground(round(open?mix(card,tint,dark?.12f:.05f):card,15,open?mix(border,tint,.5f):border,1));
         LinearLayout head=horizontal(Gravity.CENTER_VERTICAL);
-        head.setPadding(dp(9),dp(9),dp(6),dp(9));
+        head.setPadding(dp(8),dp(7),dp(4),dp(7));
         ImageView icon=icon(res,Color.WHITE);
         icon.setBackground(round(tint,20,0,0));
-        icon.setPadding(dp(10),dp(10),dp(10),dp(10));
-        head.addView(icon,new LinearLayout.LayoutParams(dp(40),dp(40)));
+        icon.setPadding(dp(8),dp(8),dp(8),dp(8));
+        head.addView(icon,new LinearLayout.LayoutParams(dp(34),dp(34)));
         LinearLayout description=vertical();
-        description.setPadding(dp(10),0,dp(4),0);
-        TextView project=label(repo,14,true,textColor);
+        description.setPadding(dp(9),0,dp(3),0);
+        TextView project=label(repo,13,true,textColor);
         project.setSingleLine(true);
         project.setEllipsize(TextUtils.TruncateAt.END);
         description.addView(project);
@@ -442,11 +450,11 @@ public final class ActivityScreen {
         int number=event.optInt("number",0);
         if(number>0&&!text.contains("#"+number))text+="#"+number;
         TextView title=label(text,12,true,textColor);
-        title.setMaxLines(open?6:2);
+        title.setMaxLines(open?4:2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         description.addView(title);
-        String summaryText=event.optString("summary","");
-        if(!summaryText.isEmpty()&&!open){
+        String summaryText=subtitle(event,kind);
+        if(!summaryText.isEmpty()&&!(open&&"Коммиты".equals(kind)||open&&"PR".equals(kind)||open&&"Issues".equals(kind))){
             TextView summary=label(summaryText,11,false,muted);
             summary.setMaxLines(1);
             summary.setEllipsize(TextUtils.TruncateAt.END);
@@ -459,17 +467,17 @@ public final class ActivityScreen {
         TextView age=label(when,11,false,muted);
         age.setGravity(Gravity.END);
         right.addView(age);
-        TextView chevron=label("›",24,false,muted);
+        TextView chevron=label("›",22,false,muted);
         chevron.setGravity(Gravity.CENTER);
         chevron.setRotation(open?-90f:90f);
-        right.addView(chevron,new LinearLayout.LayoutParams(dp(26),dp(26)));
+        right.addView(chevron,new LinearLayout.LayoutParams(dp(24),dp(22)));
         head.addView(right,new LinearLayout.LayoutParams(-2,-2));
         head.setContentDescription(repo+": "+text+", "+when+(open?". Свернуть":". Развернуть"));
         tile.addView(head);
 
         if(open){
             LinearLayout panel=vertical();
-            panel.setPadding(dp(12),0,dp(12),dp(10));
+            panel.setPadding(dp(10),0,dp(10),dp(4));
             fillDetails(panel,event,kind,repo,tint);
             tile.addView(panel);
         }
@@ -478,7 +486,7 @@ public final class ActivityScreen {
             drawTimeline();
         });
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
-        p.setMargins(0,0,0,dp(6));
+        p.setMargins(0,0,0,dp(5));
         feedHost.addView(tile,p);
     }
 
@@ -539,9 +547,33 @@ public final class ActivityScreen {
         }
         TextView open=label(openLabel(kind,commit)+"  ›",13,true,green);
         open.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        open.setMinHeight(dp(40));
-        open.setOnClickListener(v->actions.openEvent(event));
+        open.setMinHeight(dp(32));
+        open.setOnClickListener(v->{if("Сборки".equals(kind))actions.openBuilds();else actions.openEvent(event);});
         panel.addView(open,new LinearLayout.LayoutParams(-1,-2));
+    }
+
+    private String subtitle(JSONObject event,String kind){
+        String summary=event.optString("summary","").trim();
+        if("Коммиты".equals(kind)){
+            String sha=event.optString("sha","");
+            StringBuilder line=new StringBuilder();
+            for(String raw:summary.split("\\n")){
+                String l=raw.trim();
+                if(l.isEmpty()||l.startsWith("Co-Authored-By")||l.startsWith("Claude-Session")||l.startsWith("* ")&&false)continue;
+                line.append(l);break;
+            }
+            if(line.length()==0){
+                String who=event.optString("author","");
+                if(!sha.isEmpty())line.append(sha.substring(0,Math.min(7,sha.length())));
+                if(!who.isEmpty())line.append(line.length()>0?" · ":"").append(who);
+            }
+            return line.toString();
+        }
+        if(summary.isEmpty()){
+            String who=event.optString("author","");
+            return who.isEmpty()?"":who;
+        }
+        return summary;
     }
 
     private void showLoadError(LinearLayout host,String error){
@@ -606,7 +638,7 @@ public final class ActivityScreen {
         String title=data.optString("title","");
         if(!title.isEmpty()){
             TextView t=label(title,13,true,textColor);
-            t.setPadding(dp(2),dp(8),0,0);
+            t.setPadding(dp(2),dp(6),0,0);
             host.addView(t);
         }
         JSONObject user=data.optJSONObject("user");
@@ -630,16 +662,20 @@ public final class ActivityScreen {
             host.addView(m);
         }
         String body=data.optString("body","").trim();
+        int cut=body.indexOf("\n---");
+        if(cut>=0)body=body.substring(0,cut).trim();
         if(body.isEmpty()||"null".equals(body)){}
         else{
-            if(body.length()>220)body=body.substring(0,220)+"…";
+            if(body.length()>160)body=body.substring(0,160)+"…";
             TextView b=label(body,12,false,muted);
+            b.setMaxLines(2);
+            b.setEllipsize(TextUtils.TruncateAt.END);
             b.setPadding(dp(2),dp(6),0,0);
             host.addView(b);
         }
         if(data.has("changed_files")||data.has("additions")){
             LinearLayout sum=horizontal(Gravity.CENTER_VERTICAL);
-            sum.setPadding(0,dp(8),0,dp(2));
+            sum.setPadding(0,dp(6),0,dp(1));
             sum.addView(label("+"+data.optInt("additions",0)+" добавлено",12,true,GREEN_ADD),new LinearLayout.LayoutParams(0,-2,1));
             sum.addView(label("−"+data.optInt("deletions",0)+" удалено",12,true,RED_DEL),new LinearLayout.LayoutParams(0,-2,1));
             int n=data.optInt("changed_files",0);
@@ -663,11 +699,11 @@ public final class ActivityScreen {
         String glyph="added".equals(status)?"+":"removed".equals(status)?"−":"renamed".equals(status)?"→":"~";
         int gc="added".equals(status)?GREEN_ADD:"removed".equals(status)?RED_DEL:"renamed".equals(status)?0xFF367EE2:0xFFE98830;
         LinearLayout row=horizontal(Gravity.CENTER_VERTICAL);
-        row.setPadding(0,dp(6),0,dp(6));
+        row.setPadding(0,dp(3),0,dp(3));
         TextView g=label(glyph,12,true,gc);
         g.setGravity(Gravity.CENTER);
         g.setBackground(round(mix(card,gc,.18f),9,0,0));
-        row.addView(g,new LinearLayout.LayoutParams(dp(20),dp(20)));
+        row.addView(g,new LinearLayout.LayoutParams(dp(18),dp(18)));
         TextView name=label(f.optString("filename","файл"),12,false,textColor);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
@@ -687,6 +723,7 @@ public final class ActivityScreen {
         if("Issues".equals(kind))return "Открыть Issue";
         if("Обсуждения".equals(kind))return "Открыть обсуждение";
         if("Релизы".equals(kind))return "Открыть репозиторий";
+        if("Сборки".equals(kind))return "Центр сборок";
         return "Открыть";
     }
 
