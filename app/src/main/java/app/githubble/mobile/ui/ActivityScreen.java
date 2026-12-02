@@ -48,6 +48,8 @@ public final class ActivityScreen {
         /** Starts a live counter of builds; called on the UI thread until the screen is left. */
         void watchBuilds(BuildListener listener);
         void loadCommit(String repository,String sha,Consumer<CommitDetailController.Detail> done,Consumer<String> failed);
+        /** PR ("PR") or issue ("Issues") details: the API object, plus a "files" array for PRs. */
+        void loadDetail(String repository,String category,int number,Consumer<JSONObject> done,Consumer<String> failed);
     }
 
     private static final int PERIOD_ALL=0,PERIOD_TODAY=1,PERIOD_YESTERDAY=2,PERIOD_WEEK=3,PERIOD_MONTH=4,PERIOD_DAY=5;
@@ -71,6 +73,8 @@ public final class ActivityScreen {
     private int visibleEvents=40;
     private final Set<String> expanded=new HashSet<>();
     private final Map<String,CommitDetailController.Detail> commitCache=new HashMap<>();
+    private final Map<String,JSONObject> detailCache=new HashMap<>();
+    private final android.os.Handler ui=new android.os.Handler(android.os.Looper.getMainLooper());
 
     public ActivityScreen(Activity activity, LinearLayout content, Actions actions,
                           int card,int textColor,int muted,int green,int border,int subtle,boolean dark) {
@@ -512,17 +516,22 @@ public final class ActivityScreen {
             CommitDetailController.Detail cached=commitCache.get(cacheKey);
             if(cached!=null)drawCommitFiles(stats,cached);
             else{
-                TextView loading=label("Загружаем изменения…",12,false,muted);
-                stats.addView(loading);
+                stats.addView(label("Загружаем изменения…",12,false,muted));
+                final boolean[] finished={false};
                 actions.loadCommit(repo,sha,detail->{
+                    finished[0]=true;
                     commitCache.put(cacheKey,detail);
                     stats.removeAllViews();
-                    drawCommitFiles(stats,detail);
+                    try{drawCommitFiles(stats,detail);}
+                    catch(Exception drawError){showLoadError(stats,String.valueOf(drawError.getMessage()));}
                 },error->{
-                    stats.removeAllViews();
-                    stats.addView(label("Не удалось загрузить изменения: "+error,12,false,RED_DEL));
+                    finished[0]=true;
+                    showLoadError(stats,error);
                 });
+                ui.postDelayed(()->{if(!finished[0])showLoadError(stats,"нет ответа от GitHub");},40000);
             }
+        }else if(("PR".equals(kind)||"Issues".equals(kind))&&event.optInt("number",0)>0){
+            drawItemDetails(panel,event,kind,repo,tint);
         }else if(!summary.isEmpty()){
             TextView body=label(summary,12,false,muted);
             body.setPadding(dp(2),0,0,dp(2));
@@ -533,6 +542,143 @@ public final class ActivityScreen {
         open.setMinHeight(dp(40));
         open.setOnClickListener(v->actions.openEvent(event));
         panel.addView(open,new LinearLayout.LayoutParams(-1,-2));
+    }
+
+    private void showLoadError(LinearLayout host,String error){
+        host.removeAllViews();
+        host.addView(label("Не удалось загрузить: "+error,12,false,RED_DEL));
+        TextView retry=label("Повторить",12,true,green);
+        retry.setPadding(0,dp(6),0,dp(6));
+        retry.setOnClickListener(v->drawTimeline());
+        host.addView(retry);
+    }
+
+    private TextView chip(String value,int color){
+        TextView c=label(value,11,true,color);
+        c.setPadding(dp(8),dp(3),dp(8),dp(3));
+        c.setBackground(round(mix(card,color,dark?.25f:.14f),9,0,0));
+        return c;
+    }
+
+    private void drawItemDetails(LinearLayout panel,JSONObject event,String kind,String repo,int tint){
+        final int number=event.optInt("number",0);
+        final String summary=event.optString("summary","");
+        if(!summary.isEmpty()){
+            TextView body=label(summary,12,false,muted);
+            body.setPadding(dp(2),0,0,dp(4));
+            panel.addView(body);
+        }
+        final LinearLayout host=vertical();
+        panel.addView(host);
+        final String cacheKey=kind+"|"+repo+"#"+number;
+        JSONObject cached=detailCache.get(cacheKey);
+        if(cached!=null){drawItem(host,cached,kind,tint);return;}
+        host.addView(label("Загружаем данные…",12,false,muted));
+        final boolean[] finished={false};
+        actions.loadDetail(repo,kind,number,data->{
+            finished[0]=true;
+            detailCache.put(cacheKey,data);
+            host.removeAllViews();
+            try{drawItem(host,data,kind,tint);}
+            catch(Exception drawError){showLoadError(host,String.valueOf(drawError.getMessage()));}
+        },error->{finished[0]=true;showLoadError(host,error);});
+        ui.postDelayed(()->{if(!finished[0])showLoadError(host,"нет ответа от GitHub");},40000);
+    }
+
+    private void drawItem(LinearLayout host,JSONObject data,String kind,int tint){
+        String state=data.optString("state","");
+        boolean merged=data.optBoolean("merged",false)||!data.isNull("merged_at")&&!data.optString("merged_at","").isEmpty();
+        boolean draft=data.optBoolean("draft",false);
+        String stateText=merged?"Слит":draft?"Черновик":"open".equals(state)?"Открыт":"Закрыт";
+        int stateColor=merged?0xFF8250DF:draft?0xFF7A8794:"open".equals(state)?GREEN_ADD:RED_DEL;
+        LinearLayout chips=horizontal(Gravity.CENTER_VERTICAL);
+        chips.addView(chip(stateText,stateColor));
+        JSONObject head=data.optJSONObject("head"),base=data.optJSONObject("base");
+        if(head!=null&&base!=null){
+            TextView branch=chip(head.optString("ref","?")+"  →  "+base.optString("ref","?"),tint);
+            branch.setSingleLine(true);
+            branch.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,-2,1);
+            bp.setMargins(dp(8),0,0,0);
+            chips.addView(branch,bp);
+        }
+        host.addView(chips,new LinearLayout.LayoutParams(-1,-2));
+        String title=data.optString("title","");
+        if(!title.isEmpty()){
+            TextView t=label(title,13,true,textColor);
+            t.setPadding(dp(2),dp(8),0,0);
+            host.addView(t);
+        }
+        JSONObject user=data.optJSONObject("user");
+        String who=user==null?"":user.optString("login","");
+        int comments=data.optInt("comments",0)+data.optInt("review_comments",0);
+        StringBuilder meta=new StringBuilder();
+        if(!who.isEmpty())meta.append("Автор: ").append(who);
+        if(comments>0)meta.append(meta.length()>0?" · ":"").append(comments).append(" комм.");
+        JSONArray labels=data.optJSONArray("labels");
+        if(labels!=null&&labels.length()>0){
+            StringBuilder names=new StringBuilder();
+            for(int i=0;i<labels.length()&&i<4;i++){
+                JSONObject l=labels.optJSONObject(i);
+                if(l!=null)names.append(names.length()>0?", ":"").append(l.optString("name",""));
+            }
+            if(names.length()>0)meta.append(meta.length()>0?" · ":"").append(names);
+        }
+        if(meta.length()>0){
+            TextView m=label(meta.toString(),12,false,muted);
+            m.setPadding(dp(2),dp(4),0,0);
+            host.addView(m);
+        }
+        String body=data.optString("body","").trim();
+        if(body.isEmpty()||"null".equals(body)){}
+        else{
+            if(body.length()>220)body=body.substring(0,220)+"…";
+            TextView b=label(body,12,false,muted);
+            b.setPadding(dp(2),dp(6),0,0);
+            host.addView(b);
+        }
+        if(data.has("changed_files")||data.has("additions")){
+            LinearLayout sum=horizontal(Gravity.CENTER_VERTICAL);
+            sum.setPadding(0,dp(8),0,dp(2));
+            sum.addView(label("+"+data.optInt("additions",0)+" добавлено",12,true,GREEN_ADD),new LinearLayout.LayoutParams(0,-2,1));
+            sum.addView(label("−"+data.optInt("deletions",0)+" удалено",12,true,RED_DEL),new LinearLayout.LayoutParams(0,-2,1));
+            int n=data.optInt("changed_files",0);
+            sum.addView(label(n+" "+filesWord(n),12,true,textColor));
+            host.addView(sum,new LinearLayout.LayoutParams(-1,-2));
+        }
+        JSONArray files=data.optJSONArray("files");
+        if(files!=null){
+            int max=Math.min(8,files.length());
+            for(int i=0;i<max;i++){
+                JSONObject f=files.optJSONObject(i);
+                if(f!=null)fileRow(host,f);
+            }
+            int total=data.optInt("changed_files",files.length());
+            if(total>max)host.addView(label("и ещё "+(total-max)+" "+filesWord(total-max),11,false,muted));
+        }
+    }
+
+    private void fileRow(LinearLayout host,JSONObject f){
+        String status=f.optString("status","modified");
+        String glyph="added".equals(status)?"+":"removed".equals(status)?"−":"renamed".equals(status)?"→":"~";
+        int gc="added".equals(status)?GREEN_ADD:"removed".equals(status)?RED_DEL:"renamed".equals(status)?0xFF367EE2:0xFFE98830;
+        LinearLayout row=horizontal(Gravity.CENTER_VERTICAL);
+        row.setPadding(0,dp(6),0,dp(6));
+        TextView g=label(glyph,12,true,gc);
+        g.setGravity(Gravity.CENTER);
+        g.setBackground(round(mix(card,gc,.18f),9,0,0));
+        row.addView(g,new LinearLayout.LayoutParams(dp(20),dp(20)));
+        TextView name=label(f.optString("filename","файл"),12,false,textColor);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        name.setPadding(dp(8),0,dp(6),0);
+        row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        int a=f.optInt("additions",0),d=f.optInt("deletions",0);
+        row.addView(label(a==0&&d==0?status:("+"+a+" −"+d),11,true,a==0&&d==0?muted:(a>=d?GREEN_ADD:RED_DEL)));
+        View line=new View(activity);
+        line.setBackgroundColor(mix(card,border,.7f));
+        host.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        host.addView(line,new LinearLayout.LayoutParams(-1,1));
     }
 
     private String openLabel(String kind,boolean commit){
@@ -565,27 +711,7 @@ public final class ActivityScreen {
         for(int i=0;i<max;i++){
             JSONObject f=files.optJSONObject(i);
             if(f==null)continue;
-            String status=f.optString("status","modified");
-            String glyph="added".equals(status)?"+":"removed".equals(status)?"−":"renamed".equals(status)?"→":"~";
-            int gc="added".equals(status)?GREEN_ADD:"removed".equals(status)?RED_DEL:"renamed".equals(status)?0xFF367EE2:0xFFE98830;
-            LinearLayout row=horizontal(Gravity.CENTER_VERTICAL);
-            row.setPadding(0,dp(6),0,dp(6));
-            TextView g=label(glyph,12,true,gc);
-            g.setGravity(Gravity.CENTER);
-            g.setBackground(round(mix(card,gc,.18f),9,0,0));
-            row.addView(g,new LinearLayout.LayoutParams(dp(20),dp(20)));
-            TextView name=label(f.optString("filename","файл"),12,false,textColor);
-            name.setSingleLine(true);
-            name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-            name.setPadding(dp(8),0,dp(6),0);
-            row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-            int a=f.optInt("additions",0),d=f.optInt("deletions",0);
-            TextView delta=label(a==0&&d==0?status:("+"+a+" −"+d),11,true,a==0&&d==0?muted:(a>=d?GREEN_ADD:RED_DEL));
-            row.addView(delta);
-            View line=new View(activity);
-            line.setBackgroundColor(mix(card,border,.7f));
-            host.addView(row,new LinearLayout.LayoutParams(-1,-2));
-            host.addView(line,new LinearLayout.LayoutParams(-1,1));
+            fileRow(host,f);
         }
         if(files.length()>max)host.addView(label("и ещё "+(files.length()-max)+" "+filesWord(files.length()-max),11,false,muted));
         if(detail.partial&&!detail.warning.isEmpty())host.addView(label(detail.warning,11,false,muted));
