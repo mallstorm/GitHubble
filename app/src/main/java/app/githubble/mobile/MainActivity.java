@@ -128,7 +128,7 @@ import app.githubble.mobile.activity.RepositoryActivityFeed;
 public class MainActivity extends Activity {
     LinearLayout content;
     final ExecutorService io = Executors.newFixedThreadPool(4);
-    private final ExecutorService detailIo = Executors.newFixedThreadPool(3);
+    private final ExecutorService detailIo = Executors.newFixedThreadPool(5);
     // Long-running storage inventory must not occupy the interactive API pool.
     final ExecutorService inventoryIo = Executors.newSingleThreadExecutor();
     java.util.concurrent.Future<?> accountInventoryFuture;
@@ -3521,8 +3521,9 @@ public class MainActivity extends Activity {
                         String base="https://api.github.com/repos/"+repository;
                         JSONObject data;
                         if("PR".equals(category)){
+                            Future<JSONArray> filesCall=detailIo.submit(()->api.getArray(base+"/pulls/"+number+"/files?per_page=30"));
                             data=api.getJson(base+"/pulls/"+number);
-                            try{data.put("files",api.getArray(base+"/pulls/"+number+"/files?per_page=30"));}
+                            try{data.put("files",filesCall.get(25,TimeUnit.SECONDS));}
                             catch(Exception ignored){}
                         }else data=api.getJson(base+"/issues/"+number);
                         runOnUiThread(()->done.accept(data));
@@ -3629,6 +3630,33 @@ public class MainActivity extends Activity {
                     &&repositoriesWithCommits.contains(item.optString("repo","")))continue;
             combined.add(item);
         }
+        try{
+            JSONArray runs=BuildMonitor.recent(this);
+            for(int i=0;i<runs.length();i++){
+                JSONObject run=runs.optJSONObject(i);
+                if(run==null)continue;
+                String status=run.optString("status",""),conclusion=run.optString("conclusion","");
+                String state="completed".equals(status)
+                        ?("success".equals(conclusion)?"успешна":"failure".equals(conclusion)?"ошибка":
+                        "cancelled".equals(conclusion)?"отменена":conclusion)
+                        :"идёт";
+                String at=run.optString("updated_at","");
+                if(at.isEmpty())at=run.optString("created_at","");
+                JSONObject b=new JSONObject();
+                b.put("kind","Build");b.put("event_type","WorkflowRunEvent");
+                b.put("repo",run.optString("repository",""));
+                b.put("title",("completed".equals(status)&&"success".equals(conclusion)?"✓ ":
+                        "completed".equals(status)&&"failure".equals(conclusion)?"✗ ":"")
+                        +"Сборка · "+state);
+                String branch=run.optString("head_branch","");
+                JSONArray arts=run.optJSONArray("artifacts");
+                b.put("summary",run.optString("name","GitHub Actions")+(branch.isEmpty()?"":" · "+branch)
+                        +(arts!=null&&arts.length()>0?" · APK/ZIP":""));
+                b.put("status",status);b.put("conclusion",conclusion);
+                b.put("updated_at",at);b.put("event_id","run:"+run.optLong("id"));
+                combined.add(b);
+            }
+        }catch(Exception ignored){}
         Map<String,String> titles=new HashMap<>();
         for(JSONObject item:other){
             if(item.has("event_type")||item.optInt("number",0)<=0)continue;
@@ -3708,12 +3736,41 @@ public class MainActivity extends Activity {
                         if("PushEvent".equals(type)){
                             item.put("kind","Commit");
                             String branch=payload.optString("ref","").replace("refs/heads/","");
-                            item.put("title",branch.isEmpty()?"Отправлен коммит":
-                                    "Новый коммит в ветке "+branch);
+                            int size=payload.optInt("size",payload.optInt("distinct_size",0));
+                            item.put("title",(size>1?size+" коммита":"Коммит")+(branch.isEmpty()?"":" в "+branch));
                             JSONArray commits=payload.optJSONArray("commits");
                             if(commits!=null&&commits.length()>0){
                                 JSONObject commit=commits.optJSONObject(0);
-                                if(commit!=null)item.put("summary",commit.optString("message",""));
+                                if(commit!=null){
+                                    String msg=commit.optString("message","");
+                                    int nl=msg.indexOf('\n');
+                                    item.put("summary",nl>0?msg.substring(0,nl):msg);
+                                }
+                            }
+                        }else if("CreateEvent".equals(type)||"DeleteEvent".equals(type)){
+                            String refType=payload.optString("ref_type","");
+                            String ref=payload.optString("ref","");
+                            boolean made="CreateEvent".equals(type);
+                            String noun="branch".equals(refType)?(made?"Создана ветка ":"Удалена ветка "):
+                                    "tag".equals(refType)?(made?"Создан тег ":"Удалён тег "):
+                                    (made?"Создан репозиторий":"Удалён репозиторий");
+                            item.put("title",noun+ref);
+                            String description=payload.optString("description","");
+                            if(!description.isEmpty()&&!"null".equals(description))item.put("summary",description);
+                        }else if("WatchEvent".equals(type)){
+                            item.put("title","Поставлена звезда");
+                            item.put("summary",repository==null?"":app.githubble.mobile.ui.JsonText.of(repository,"name",""));
+                        }else if("ForkEvent".equals(type)){
+                            item.put("title","Создан форк");
+                            JSONObject forkee=payload.optJSONObject("forkee");
+                            if(forkee!=null)item.put("summary",forkee.optString("full_name",""));
+                        }else if("PullRequestReviewEvent".equals(type)||"PullRequestReviewCommentEvent".equals(type)){
+                            item.put("kind","PullRequest");
+                            subject=payload.optJSONObject("pull_request");
+                            if(subject!=null){
+                                item.put("number",subject.optInt("number",0));
+                                item.put("title","Ревью Pull Request #"+subject.optInt("number",0));
+                                item.put("summary",subject.optString("title",""));
                             }
                         }else if("ReleaseEvent".equals(type)){
                             item.put("kind","Release");
@@ -3730,7 +3787,13 @@ public class MainActivity extends Activity {
                                         "opened".equals(action)?"Открыта задача":
                                         "IssueCommentEvent".equals(type)?"Новый комментарий":"Обновлена задача")
                                         +" #"+subject.optInt("number",0));
-                                item.put("summary",subject.optString("title",""));
+                                String text=subject.optString("title","");
+                                JSONObject comment=payload.optJSONObject("comment");
+                                if(comment!=null&&!comment.optString("body","").isEmpty()){
+                                    String b=comment.optString("body","").replace('\n',' ').trim();
+                                    text=b.length()>90?b.substring(0,90)+"…":b;
+                                }
+                                item.put("summary",text);
                             }
                         }else if(type.startsWith("PullRequest")){
                             item.put("kind","PullRequest");
