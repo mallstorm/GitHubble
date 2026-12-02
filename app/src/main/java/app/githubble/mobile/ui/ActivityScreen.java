@@ -37,7 +37,7 @@ import app.githubble.mobile.R;
 
 /** Native GitHubble activity timeline. All values come from the available GitHub feed. */
 public final class ActivityScreen {
-    public interface BuildListener { void onBuilds(int today,int running); }
+    public interface BuildListener { void onBuilds(long[] startedAt,int running); }
 
     public interface Actions {
         void openEvent(JSONObject event);
@@ -60,13 +60,13 @@ public final class ActivityScreen {
     private final boolean dark;
     private LinearLayout feedHost;
     private LinearLayout statsHost;
-    private TextView status;
-    private TextView periodButton;
+        private TextView periodButton;
     private TextView feedTitle;
     private String selected="Все";
-    private int period=PERIOD_ALL;
+    private int period=PERIOD_TODAY;
     private LocalDate pickedDay=LocalDate.now();
-    private int buildsToday=0,buildsRunning=0;
+    private long[] buildStarts=new long[0];
+    private int buildsRunning=0;
     private List<JSONObject> feed = new ArrayList<>();
     private int visibleEvents=40;
     private final Set<String> expanded=new HashSet<>();
@@ -119,30 +119,24 @@ public final class ActivityScreen {
         periodButton=label(periodLabel()+"  ▾",13,true,green);
         periodButton.setGravity(Gravity.CENTER);
         periodButton.setPadding(dp(12),0,dp(12),0);
-        periodButton.setBackground(round(mix(card,green,dark?.14f:.07f),14,border,1));
+        periodButton.setBackground(round(mix(card,green,dark?.16f:.09f),14,0,0));
         periodButton.setContentDescription("Период ленты");
         periodButton.setOnClickListener(v->showPeriodMenu());
         header.addView(periodButton,new LinearLayout.LayoutParams(-2,dp(38)));
         add(header,0,dp(4));
 
-        status=label(initialStatus,10,false,muted);
-        status.setMaxLines(3);
-        status.setEllipsize(TextUtils.TruncateAt.END);
-        status.setOnClickListener(v->actions.refresh());
-        add(status,0,dp(6));
         feedHost=vertical();
         add(feedHost,0,0);
         setFeed(initial);
-        actions.watchBuilds((today,running)->{
-            buildsToday=today;
+        actions.watchBuilds((starts,running)->{
+            buildStarts=starts==null?new long[0]:starts;
             buildsRunning=running;
             drawStats();
         });
     }
 
-    public void setStatus(String value) {
-        if(status!=null)status.setText(value);
-    }
+    /** The status line was removed from the screen; kept so callers stay simple. */
+    public void setStatus(String value) {}
 
     public void setFeed(List<JSONObject> fresh){
         this.feed=fresh==null?new ArrayList<>():new ArrayList<>(fresh);
@@ -193,12 +187,31 @@ public final class ActivityScreen {
         period=value;
         visibleEvents=40;
         periodButton.setText(periodLabel()+"  ▾");
+        drawStats();
         drawTimeline();
     }
 
     private boolean inPeriod(JSONObject event){
+        return inPeriodDay(localDay(event));
+    }
+
+    private String periodCaption(){
+        switch(period){
+            case PERIOD_TODAY: return "событий сегодня";
+            case PERIOD_YESTERDAY: return "событий вчера";
+            case PERIOD_WEEK: return "событий за 7 дней";
+            case PERIOD_MONTH: return "событий за 30 дней";
+            case PERIOD_DAY: return "событий за "+pickedDay.format(DateTimeFormatter.ofPattern("d MMM",new Locale("ru")));
+            default: return "событий за всё время";
+        }
+    }
+
+    private boolean singleDayPeriod(){
+        return period==PERIOD_TODAY||period==PERIOD_YESTERDAY||period==PERIOD_DAY;
+    }
+
+    private boolean inPeriodDay(LocalDate day){
         if(period==PERIOD_ALL)return true;
-        LocalDate day=localDay(event);
         LocalDate today=LocalDate.now();
         switch(period){
             case PERIOD_TODAY: return day.equals(today);
@@ -221,9 +234,8 @@ public final class ActivityScreen {
         if(statsHost==null)return;
         statsHost.removeAllViews();
         int today=0,pr=0,issues=0,discussions=0,releases=0,commits=0;
-        LocalDate now=LocalDate.now();
         for(JSONObject event:feed){
-            if(!localDay(event).equals(now))continue;
+            if(!inPeriod(event))continue;
             today++;
             String kind=category(event);
             if("PR".equals(kind))pr++;
@@ -238,16 +250,14 @@ public final class ActivityScreen {
         LinearLayout total=vertical();
         total.setGravity(Gravity.CENTER);
         total.setPadding(dp(4),dp(4),dp(4),dp(4));
-        boolean all="Все".equals(selected);
-        if(all)total.setBackground(round(mix(card,green,dark?.2f:.1f),12,green,1));
         TextView number=label(Integer.toString(today),24,true,green);
         number.setGravity(Gravity.CENTER);
         total.addView(number);
-        TextView caption=label("событий сегодня",9,false,muted);
+        TextView caption=label(periodCaption(),9,false,muted);
         caption.setGravity(Gravity.CENTER);
         caption.setMaxLines(2);
         total.addView(caption);
-        total.setContentDescription("Все события, сегодня "+today);
+        total.setContentDescription("Все события: "+today+", "+periodCaption());
         total.setOnClickListener(v->{selected="Все";visibleEvents=40;drawStats();drawTimeline();});
         row.addView(total,new LinearLayout.LayoutParams(0,-1,1.25f));
         View divider=new View(activity);
@@ -260,8 +270,17 @@ public final class ActivityScreen {
         tile(row,R.drawable.ic_discussion,discussions,"Темы","Обсуждения",tint("Обсуждения"),0);
         tile(row,R.drawable.ic_release,releases,"Релизы","Релизы",tint("Релизы"),0);
         tile(row,R.drawable.ic_repository,commits,"Коммиты","Коммиты",tint("Коммиты"),0);
-        tile(row,R.drawable.ic_android,buildsToday,"Сборки","Сборки",BUILD_TINT,buildsRunning);
+        tile(row,R.drawable.ic_android,buildsInPeriod(),"Сборки","Сборки",BUILD_TINT,buildsRunning);
         statsHost.addView(row,new LinearLayout.LayoutParams(-1,dp(78)));
+    }
+
+    private int buildsInPeriod(){
+        int n=0;
+        for(long at:buildStarts){
+            LocalDate day=Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate();
+            if(inPeriodDay(day))n++;
+        }
+        return n;
     }
 
     private void tile(LinearLayout host,int drawable,int value,String name,String filter,int tint,int badge){
@@ -289,7 +308,7 @@ public final class ActivityScreen {
         caption2.setEllipsize(TextUtils.TruncateAt.END);
         caption2.setGravity(Gravity.CENTER);
         cell.addView(caption2);
-        cell.setContentDescription(name+" сегодня: "+value+("Сборки".equals(name)&&badge>0?", идут сейчас: "+badge:""));
+        cell.setContentDescription(name+", "+periodLabel()+": "+value+("Сборки".equals(name)&&badge>0?", идут сейчас: "+badge:""));
         cell.setOnClickListener(v->{
             if("Сборки".equals(filter)){actions.openBuilds();return;}
             select(filter);
@@ -331,7 +350,8 @@ public final class ActivityScreen {
         for(JSONObject event:matching){
             if(shown++>=visibleEvents)break;
             String group=groupName(localDay(event),today,yesterday);
-            if(!group.equals(previous)){
+            if(!group.equals(previous)&&singleDayPeriod())previous=group;
+            else if(!group.equals(previous)){
                 previous=group;
                 LinearLayout heading=horizontal(Gravity.CENTER_VERTICAL);
                 heading.addView(label(group,15,true,textColor),new LinearLayout.LayoutParams(0,-2,1));

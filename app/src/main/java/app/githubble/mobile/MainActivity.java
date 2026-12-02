@@ -3536,39 +3536,47 @@ public class MainActivity extends Activity {
         final Runnable[] tick=new Runnable[1];
         tick[0]=()->{
             if(generation!=screenGeneration.get()||!"Активность".equals(currentTitle))return;
-            int[] local=buildCounts();
-            listener.onBuilds(local[0],local[1]);
+            listener.onBuilds(buildStartTimes(),buildsRunning());
             io.execute(()->{
                 try{if(!BuildMonitor.watched(this).isEmpty())BuildMonitor.scan(getApplicationContext(),false);}
                 catch(Exception ignored){}
-                final int[] counts=buildCounts();
+                final long[] starts=buildStartTimes();
+                final int running=buildsRunning();
                 runOnUiThread(()->{
                     if(generation!=screenGeneration.get()||!"Активность".equals(currentTitle))return;
-                    listener.onBuilds(counts[0],counts[1]);
-                    content.postDelayed(tick[0],counts[1]>0?30000L:120000L);
+                    listener.onBuilds(starts,running);
+                    content.postDelayed(tick[0],running>0?30000L:120000L);
                 });
             });
         };
         tick[0].run();
     }
 
-    /** {runs started today, runs in progress} from the watched repositories. */
-    private int[] buildCounts(){
-        int today=0,running=0;
-        java.time.LocalDate now=java.time.LocalDate.now();
+    /** Start times (epoch ms) of watched runs, and how many are still in progress. */
+    private long[] buildStartTimes(){
         JSONArray runs=BuildMonitor.recent(this);
+        long[] times=new long[runs.length()];
+        int n=0;
         for(int i=0;i<runs.length();i++){
             JSONObject run=runs.optJSONObject(i);
             if(run==null)continue;
-            if(!"completed".equals(run.optString("status","")))running++;
             try{
                 String created=run.optString("run_started_at","");
                 if(created.isEmpty()||"null".equals(created))created=run.optString("created_at","");
-                if(java.time.OffsetDateTime.parse(created).atZoneSameInstant(java.time.ZoneId.systemDefault())
-                        .toLocalDate().equals(now))today++;
+                times[n++]=java.time.OffsetDateTime.parse(created).toInstant().toEpochMilli();
             }catch(Exception ignored){}
         }
-        return new int[]{today,running};
+        return java.util.Arrays.copyOf(times,n);
+    }
+
+    private int buildsRunning(){
+        JSONArray runs=BuildMonitor.recent(this);
+        int running=0;
+        for(int i=0;i<runs.length();i++){
+            JSONObject run=runs.optJSONObject(i);
+            if(run!=null&&!"completed".equals(run.optString("status","")))running++;
+        }
+        return running;
     }
 
     private List<JSONObject> readCachedActivity(String account){
