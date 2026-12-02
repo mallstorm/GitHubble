@@ -5,7 +5,7 @@
 ## Текущая версия
 
 - Version: `1.0.0-rc4.2.108`
-- versionCode: `154`
+- versionCode: `155`
 - release channel: `rc4.2.108`
 - applicationId: `app.githubble.mobile`
 - minSdk: `28`
