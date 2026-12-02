@@ -4393,10 +4393,7 @@ public class MainActivity extends Activity {
         if(!focus.isEmpty()){
             repoSectionHeader(focus,"GitHub Actions","Сборки и артефакты",R.drawable.ic_android);
             addRepositoryActionsTabs(focus,0);
-        }
-        TextView buildIntro=text("История запусков, задания и результаты сборок",13,false);
-        buildIntro.setTextColor(MUTED);
-        content.addView(buildIntro);
+        }else settingsPanelHeader("Центр сборок","История запусков, задания и результаты сборок",R.drawable.ic_android);
         if(!isSignedIn()){
             accountRequiredCard("Подключите GitHub, чтобы увидеть приватные сборки и артефакты.");
             return;
@@ -4413,22 +4410,11 @@ public class MainActivity extends Activity {
             });
             content.addView(add,new LinearLayout.LayoutParams(-1,dp(50)));
         }
-        LinearLayout toolbar=new LinearLayout(this);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView count=text("Проектов: "+watched.size(),12,true);
-        count.setTextColor(GREEN);
-        toolbar.addView(count,new LinearLayout.LayoutParams(0,-2,1));
-        Button refresh=button("Обновить");
-        refresh.setTextSize(12);
-        refresh.setOnClickListener(v->showBuildCenter(focus));
-        LinearLayout.LayoutParams refreshParams=new LinearLayout.LayoutParams(dp(102),dp(44));
-        refreshParams.setMargins(dp(6),0,0,0);
-        toolbar.addView(refresh,refreshParams);
-        content.addView(toolbar,new LinearLayout.LayoutParams(-1,dp(52)));
         if(watched.isEmpty()){
+            sectionTitle("Проекты","Центр сборок показывает запуски Actions выбранных проектов");
             LinearLayout empty=new LinearLayout(this);empty.setOrientation(LinearLayout.VERTICAL);
-            empty.addView(text("Центр сборок показывает запуски Actions выбранных проектов",15,true));
-            TextView why=text("Сейчас проекты не выбраны, поэтому показывать нечего. Это не ошибка доступа GitHub App: выберите репозитории вручную или добавьте сразу 10 последних.",12,false);
+            empty.addView(text("Проекты не выбраны",15,true));
+            TextView why=text("Сейчас показывать нечего. Это не ошибка доступа GitHub App: выберите репозитории вручную или добавьте сразу 10 последних.",12,false);
             why.setTextColor(MUTED);empty.addView(why);
             Button pick=button("Выбрать репозитории");
             pick.setOnClickListener(v->chooseBuildRepositories());
@@ -4437,15 +4423,15 @@ public class MainActivity extends Activity {
             recent.setOnClickListener(v->watchRecentRepositories(focus));
             LinearLayout.LayoutParams recentParams=new LinearLayout.LayoutParams(-1,dp(44));recentParams.setMargins(0,dp(8),0,0);empty.addView(recent,recentParams);
             card(empty);
+            return;
         }
-        TextView status=text("",11,false);
+        final TextView status=text("",11,false);
         status.setTextColor(MUTED);
         content.addView(status,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout rows=new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         content.addView(rows);
         renderBuildRows(rows,BuildMonitor.recent(this),focus);
-        if(watched.isEmpty())return;
         status.setText("Проверяем GitHub Actions…");
         io.execute(()->{
             try{
@@ -4453,7 +4439,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(()->{
                     if(generation!=screenGeneration.get()||
                             !account.equals(BuildMonitor.account(this)))return;
-                    status.setText("Синхронизировано с GitHub · "+watched.size()+" проектов");
+                    status.setText("Синхронизировано с GitHub · проектов: "+watched.size());
                     renderBuildRows(rows,BuildMonitor.recent(this),focus);
                 });
             }catch(Exception error){
@@ -4465,22 +4451,87 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** Section heading inside a host view, same look as {@link #sectionTitle}. */
+    private void buildSection(LinearLayout host,String title,String subtitle){
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0,dp(host.getChildCount()>0?10:0),0,dp(4));
+        TextView t=text(title,18,true);t.setMinHeight(dp(36));t.setGravity(Gravity.CENTER_VERTICAL);
+        if(repoAccent!=0)t.setTextColor(blend(repoAccent,TEXT,.30f));
+        box.addView(t);
+        if(subtitle!=null&&!subtitle.isEmpty()){TextView sub=text(subtitle,12,false);sub.setTextColor(MUTED);box.addView(sub);}
+        host.addView(box,new LinearLayout.LayoutParams(-1,-2));
+    }
+
+    private LinearLayout buildActionRow(LinearLayout host,int icon,String title,String subtitle,Runnable action){
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12),dp(10),dp(12),dp(10));
+        row.setBackground(round(CARD,16,BORDER,1));
+        ImageView art=imageIcon(icon,Color.WHITE,10);
+        art.setBackground(round(GREEN,12,0,0));
+        row.addView(art,new LinearLayout.LayoutParams(dp(40),dp(40)));
+        LinearLayout labels=new LinearLayout(this);labels.setOrientation(LinearLayout.VERTICAL);labels.setPadding(dp(10),0,dp(6),0);
+        labels.addView(text(title,15,true));
+        TextView sub=text(subtitle,12,false);sub.setTextColor(MUTED);sub.setMaxLines(2);labels.addView(sub);
+        row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+        TextView chevron=text("›",22,true);chevron.setTextColor(MUTED);row.addView(chevron);
+        row.setOnClickListener(v->action.run());
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,0,0,dp(8));
+        host.addView(row,lp);
+        return row;
+    }
+
+    private String buildDayLabel(String iso){
+        if(iso==null||iso.isEmpty()||"null".equals(iso))return "Без даты";
+        try{
+            java.time.LocalDate day=java.time.OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDate();
+            java.time.LocalDate today=java.time.LocalDate.now();
+            if(day.equals(today))return "Сегодня";
+            if(day.equals(today.minusDays(1)))return "Вчера";
+            return day.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy",new java.util.Locale("ru")));
+        }catch(Exception e){return "Раньше";}
+    }
+
+    private String buildClock(String iso){
+        if(iso==null||iso.isEmpty()||"null".equals(iso))return "";
+        try{return java.time.OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));}catch(Exception e){return "";}
+    }
+
     private void renderBuildRows(LinearLayout host,JSONArray source,String focus){
         host.removeAllViews();
         int completed=0,working=0,failed=0,visible=0;
         for(int i=0;i<source.length();i++){
             JSONObject run=source.optJSONObject(i);
             if(run==null||(!focus.isEmpty()&&!focus.equals(run.optString("repository",""))))continue;
-            String status=run.optString("status","");
-            if(!"completed".equals(status))working++;
+            String st=run.optString("status","");
+            if(!"completed".equals(st))working++;
             else if("success".equals(run.optString("conclusion","")))completed++;
             else failed++;
             visible++;
         }
-        TextView counts=text("✓ "+completed+" успешных   ◷ "+working+" в работе   ⚠ "+failed+" прочих",11,true);
-        counts.setTextColor(MUTED);
-        counts.setPadding(0,dp(7),0,dp(6));
-        host.addView(counts);
+        buildSection(host,"Сводка","Запуски выбранных проектов");
+        LinearLayout tiles=new LinearLayout(this);
+        int[] icons={R.drawable.ic_android,R.drawable.ic_history,R.drawable.ic_bell};
+        String[] labels={"Успешно","В работе","Прочие"};
+        int[] values={completed,working,failed};
+        int[] colors={GREEN,BLUE,Color.rgb(200,78,76)};
+        for(int t=0;t<3;t++){
+            TextView value=text(String.valueOf(values[t]),22,true);value.setTextColor(colors[t]);
+            TextView detail=text(t==0?"сборок прошло":t==1?"сейчас идут":"ошибки и отмены",11,false);
+            LinearLayout tile=billingMetric(icons[t],labels[t],value,detail,colors[t]);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
+            lp.setMargins(t==0?0:dp(4),0,t==2?0:dp(4),0);
+            tiles.addView(tile,lp);
+        }
+        LinearLayout.LayoutParams tilesLp=new LinearLayout.LayoutParams(-1,-2);tilesLp.setMargins(0,0,0,dp(4));
+        host.addView(tiles,tilesLp);
+
+        buildSection(host,"Проекты","Следим за: "+BuildMonitor.watched(this).size());
+        buildActionRow(host,R.drawable.ic_repository,"Выбрать репозитории","Какие проекты показывать в Центре сборок",this::chooseBuildRepositories);
+        buildActionRow(host,R.drawable.ic_bell,"Мониторинг и уведомления","Фоновые проверки, уведомления, сохранение APK",()->navigate(this::showBuildMonitorSettings));
+        buildActionRow(host,R.drawable.ic_history,"Обновить сейчас","Проверить GitHub Actions заново",()->showBuildCenter(focus));
+
+        buildSection(host,"Запуски","Последние сборки, новые сверху");
         HorizontalScrollView filterScroll=new HorizontalScrollView(this);
         filterScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout chips=new LinearLayout(this);
@@ -4505,7 +4556,7 @@ public class MainActivity extends Activity {
             chips.addView(chip,chipParams);
         }
         filterScroll.addView(chips);
-        host.addView(filterScroll,new LinearLayout.LayoutParams(-1,dp(44)));
+        host.addView(filterScroll,new LinearLayout.LayoutParams(-1,dp(46)));
         if(visible==0){
             StringBuilder reason=new StringBuilder();
             Set<String> watchedNow=BuildMonitor.watched(this);
@@ -4533,94 +4584,86 @@ public class MainActivity extends Activity {
             if(BuildRunFilter.accepts(buildRunFilter,candidate.optString("status",""),
                     candidate.optString("conclusion","")))totalFiltered++;
         }
+        String lastDay="";
         for(int i=0;i<source.length()&&shown<buildVisibleLimit;i++){
             JSONObject run=source.optJSONObject(i);
             if(run==null||(!focus.isEmpty()&&!focus.equals(run.optString("repository",""))))continue;
             if(!BuildRunFilter.accepts(buildRunFilter,run.optString("status",""),
                     run.optString("conclusion","")))continue;
             shown++;
-            String repo=run.optString("repository","");
-            long runId=run.optLong("id",0);
-            boolean ready=run.optJSONArray("artifacts")!=null&&
-                    run.optJSONArray("artifacts").length()>0;
-            String state=!"completed".equals(run.optString("status",""))?
-                    "◷ Выполняется":"success".equals(run.optString("conclusion",""))?
-                    (ready?"✓ Артефакты готовы":"✓ Сборка успешна"):
-                    "⚠ "+run.optString("conclusion","Завершена");
+            final String repo=run.optString("repository","");
+            final long runId=run.optLong("id",0);
+            JSONArray artifacts=run.optJSONArray("artifacts");
+            boolean ready=artifacts!=null&&artifacts.length()>0;
+            boolean runDone="completed".equals(run.optString("status",""));
+            boolean ok="success".equals(run.optString("conclusion",""));
+            String state=!runDone?"Выполняется":ok?(ready?"Артефакты готовы":"Сборка успешна"):
+                    run.optString("conclusion","Завершена");
+            int tone=!runDone?BLUE:(ready||ok)?GREEN:Color.rgb(200,78,76);
+            String startedAt=run.optString("run_started_at","");
+            if(startedAt.isEmpty()||"null".equals(startedAt))startedAt=run.optString("created_at","");
+            String day=buildDayLabel(startedAt);
+            if(!day.equals(lastDay)){buildSection(host,day,null);lastDay=day;}
+
             LinearLayout card=new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setPadding(dp(12),dp(10),dp(12),dp(10));
-            card.setBackground(round(CARD,15,BORDER,1));
-            TextView badge=text(state,12,true);
-            boolean runDone="completed".equals(run.optString("status",""));
-            badge.setTextColor(!runDone?BLUE:(ready||"success".equals(run.optString("conclusion","")))?GREEN:Color.rgb(200,78,76));
-            card.addView(badge);
-            TextView name=text(repo+" · "+app.githubble.mobile.ui.JsonText.of(run,"name","GitHub Actions"),14,true);
-            name.setMaxLines(2);
-            name.setEllipsize(TextUtils.TruncateAt.END);
+            card.setPadding(dp(14),dp(12),dp(14),dp(12));
+            card.setBackground(round(CARD,18,BORDER,1));
+            LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
+            TextView pill=text((!runDone?"◷ ":ok?"✓ ":"⚠ ")+state,12,true);
+            pill.setTextColor(tone);
+            pill.setPadding(dp(10),dp(4),dp(10),dp(4));
+            pill.setBackground(round(blend(CARD,tone,0.14f),12,0,0));
+            top.addView(pill);
+            View gap=new View(this);top.addView(gap,new LinearLayout.LayoutParams(0,1,1));
+            TextView clock=text(buildClock(startedAt),12,false);clock.setTextColor(MUTED);top.addView(clock);
+            card.addView(top);
+            TextView name=text(app.githubble.mobile.ui.JsonText.of(run,"name","GitHub Actions"),16,true);
+            name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);name.setPadding(0,dp(8),0,0);
             card.addView(name);
             String sha=run.optString("head_sha","");
             if(sha.length()>9)sha=sha.substring(0,9);
-            TextView detail=text(run.optString("head_branch","")+"  ·  "+sha,11,false);
-            detail.setTextColor(MUTED);
-            detail.setMaxLines(2);
+            TextView detail=text(repo+"  ·  "+run.optString("head_branch","")+"  ·  "+sha,12,false);
+            detail.setTextColor(MUTED);detail.setMaxLines(2);detail.setPadding(0,dp(2),0,0);
             card.addView(detail);
-            // GitHub's run_started_at is the actual workflow start; created_at is
-            // used only when older API/cached records do not expose it.
-            String startedAt=run.optString("run_started_at","");
-            if(startedAt.isEmpty()||"null".equals(startedAt))
-                startedAt=run.optString("created_at","");
-            TextView startTime=text("Запуск: "+buildTimeOrPending(startedAt),11,false);
-            startTime.setTextColor(MUTED);
-            card.addView(startTime);
-            JSONArray artifacts=run.optJSONArray("artifacts");
-            String publishedAt="";
-            if(artifacts!=null)for(int k=0;k<artifacts.length();k++){
-                JSONObject file=artifacts.optJSONObject(k);
-                if(file==null)continue;
-                String published=file.optString("created_at","");
-                if(publishedAt.compareTo(published)<0)publishedAt=published;
+            if(ready){
+                LinearLayout files=new LinearLayout(this);files.setOrientation(LinearLayout.VERTICAL);
+                files.setPadding(dp(10),dp(6),dp(6),dp(6));
+                files.setBackground(round(SUBTLE,14,0,0));
+                for(int k=0;k<artifacts.length();k++){
+                    JSONObject artifact=artifacts.optJSONObject(k);
+                    if(artifact==null)continue;
+                    long size=artifact.optLong("size_in_bytes",0);
+                    LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+                    ImageView icon=imageIcon(R.drawable.ic_repository,GREEN,5);
+                    row.addView(icon,new LinearLayout.LayoutParams(dp(27),dp(27)));
+                    TextView label=text(app.githubble.mobile.ui.JsonText.of(artifact,"name","Артефакт")+
+                            " · "+formatAccountBytes(size),12,true);
+                    label.setSingleLine(true);label.setEllipsize(TextUtils.TruncateAt.END);label.setPadding(dp(6),0,0,0);
+                    row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+                    TextView download=text("↓ ZIP",12,true);
+                    download.setTextColor(Color.WHITE);download.setGravity(Gravity.CENTER);
+                    download.setBackground(round(GREEN,12,0,0));
+                    download.setContentDescription("Скачать "+app.githubble.mobile.ui.JsonText.of(artifact,"name","артефакт"));
+                    download.setOnClickListener(v->startArtifactDownload(repo,artifact));
+                    LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(dp(68),dp(36));dl.setMargins(dp(6),dp(2),0,dp(2));
+                    row.addView(download,dl);
+                    files.addView(row);
+                }
+                LinearLayout.LayoutParams fl=new LinearLayout.LayoutParams(-1,-2);fl.setMargins(0,dp(10),0,0);
+                card.addView(files,fl);
+            }else{
+                String finishLabel=!runDone?"Артефакты появятся после завершения":
+                        (artifacts!=null&&artifacts.length()>0)?"Артефакты готовы":"Артефакты не опубликованы";
+                TextView finished=text(finishLabel,12,false);finished.setTextColor(MUTED);finished.setPadding(0,dp(8),0,0);
+                card.addView(finished);
             }
-            String finishLabel;
-            if(!publishedAt.isEmpty())finishLabel=
-                    "Артефакты опубликованы: "+buildTimeOrPending(publishedAt);
-            else if(!"completed".equals(run.optString("status","")))finishLabel=
-                    "Публикация: ожидается";
-            else if(artifacts!=null&&artifacts.length()>0)finishLabel=
-                    "Артефакты готовы · время публикации неизвестно";
-            else finishLabel="Артефакты не опубликованы";
-            TextView finishedTime=text(finishLabel,11,false);
-            finishedTime.setTextColor(ready?GREEN:MUTED);
-            finishedTime.setMaxLines(2);
-            card.addView(finishedTime);
-            if(artifacts!=null)for(int k=0;k<artifacts.length();k++){
-                JSONObject artifact=artifacts.optJSONObject(k);
-                if(artifact==null)continue;
-                long size=artifact.optLong("size_in_bytes",0);
-                LinearLayout row=new LinearLayout(this);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(0,dp(5),0,0);
-                ImageView icon=imageIcon(R.drawable.ic_repository,GREEN,5);
-                row.addView(icon,new LinearLayout.LayoutParams(dp(27),dp(27)));
-                TextView label=text(app.githubble.mobile.ui.JsonText.of(artifact,"name","Артефакт")+
-                        " · "+formatAccountBytes(size),11,true);
-                label.setSingleLine(true);label.setEllipsize(TextUtils.TruncateAt.END);
-                row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
-                TextView download=text("↓ ZIP",12,true);
-                download.setTextColor(GREEN);
-                download.setGravity(Gravity.CENTER);
-                download.setContentDescription("Скачать "+app.githubble.mobile.ui.JsonText.of(artifact,"name","артефакт"));
-                download.setOnClickListener(v->startArtifactDownload(repo,artifact));
-                row.addView(download,new LinearLayout.LayoutParams(dp(61),dp(42)));
-                card.addView(row);
-            }
-            TextView open=text("Открыть запуск GitHub  ›",11,true);
-            open.setTextColor(GREEN);
-            open.setText("Детали запуска  ›");
-            open.setOnClickListener(v->navigate(()->showBuildRunDetail(repo,runId)));
+            TextView open=text("Детали запуска  ›",12,true);
+            open.setTextColor(GREEN);open.setGravity(Gravity.END);open.setPadding(0,dp(10),0,0);
             card.addView(open);
+            card.setOnClickListener(v->navigate(()->showBuildRunDetail(repo,runId)));
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
-            p.setMargins(0,0,0,dp(9));
+            p.setMargins(0,0,0,dp(10));
             host.addView(card,p);
         }
         if(totalFiltered==0&&visible>0){
