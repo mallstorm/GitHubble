@@ -128,6 +128,7 @@ import app.githubble.mobile.activity.RepositoryActivityFeed;
 public class MainActivity extends Activity {
     LinearLayout content;
     final ExecutorService io = Executors.newFixedThreadPool(4);
+    private final ExecutorService detailIo = Executors.newFixedThreadPool(3);
     // Long-running storage inventory must not occupy the interactive API pool.
     final ExecutorService inventoryIo = Executors.newSingleThreadExecutor();
     java.util.concurrent.Future<?> accountInventoryFuture;
@@ -3510,14 +3511,35 @@ public class MainActivity extends Activity {
             @Override public void watchBuilds(app.githubble.mobile.ui.ActivityScreen.BuildListener listener){
                 startBuildWatch(listener);
             }
+            @Override public void loadDetail(String repository,String category,int number,
+                    java.util.function.Consumer<JSONObject> done,
+                    java.util.function.Consumer<String> failed){
+                detailIo.execute(()->{
+                    try{
+                        if(!CommitDetailController.validRepository(repository)||number<=0)
+                            throw new IllegalArgumentException("Некорректный адрес");
+                        String base="https://api.github.com/repos/"+repository;
+                        JSONObject data;
+                        if("PR".equals(category)){
+                            data=api.getJson(base+"/pulls/"+number);
+                            try{data.put("files",api.getArray(base+"/pulls/"+number+"/files?per_page=30"));}
+                            catch(Exception ignored){}
+                        }else data=api.getJson(base+"/issues/"+number);
+                        runOnUiThread(()->done.accept(data));
+                    }catch(Throwable error){
+                        String message=error.getMessage()==null?error.getClass().getSimpleName():error.getMessage();
+                        runOnUiThread(()->failed.accept(message));
+                    }
+                });
+            }
             @Override public void loadCommit(String repository,String sha,
                     java.util.function.Consumer<CommitDetailController.Detail> done,
                     java.util.function.Consumer<String> failed){
-                io.execute(()->{
+                detailIo.execute(()->{
                     try{
                         CommitDetailController.Detail detail=new CommitDetailController(api).load(repository,sha);
                         runOnUiThread(()->done.accept(detail));
-                    }catch(Exception error){
+                    }catch(Throwable error){
                         String message=error.getMessage()==null?error.getClass().getSimpleName():error.getMessage();
                         runOnUiThread(()->failed.accept(message));
                     }
@@ -3606,6 +3628,16 @@ public class MainActivity extends Activity {
             if("PushEvent".equals(item.optString("event_type",""))
                     &&repositoriesWithCommits.contains(item.optString("repo","")))continue;
             combined.add(item);
+        }
+        Map<String,String> titles=new HashMap<>();
+        for(JSONObject item:other){
+            if(item.has("event_type")||item.optInt("number",0)<=0)continue;
+            titles.put(item.optString("repo","")+"#"+item.optInt("number"),item.optString("title",""));
+        }
+        for(JSONObject item:combined){
+            if(!item.has("event_type")||item.optInt("number",0)<=0||!item.optString("summary","").isEmpty())continue;
+            String known=titles.get(item.optString("repo","")+"#"+item.optInt("number"));
+            try{if(known!=null&&!known.isEmpty())item.put("summary",known);}catch(Exception ignored){}
         }
         combined.sort((a,b)->Long.compare(
                 RepositoryActivityFeed.epoch(b.optString("updated_at","")),
