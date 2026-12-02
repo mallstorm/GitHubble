@@ -152,6 +152,7 @@ public class MainActivity extends Activity {
     private final ActionsScreens actionsScreens=new ActionsScreens(this);
     private final ActionsSecretsScreen actionsSecrets=new ActionsSecretsScreen(this);
     private final RepoSettingsScreens repoSettings=new RepoSettingsScreens(this);
+    private final HelpScreens helpScreens=new HelpScreens(this);
     private final IssueTools issueTools=new IssueTools(this);
     private final RepoInfoTools repoInfo=new RepoInfoTools(this);
     private final AccountTools accountTools=new AccountTools(this);
@@ -280,7 +281,7 @@ public class MainActivity extends Activity {
     private final FeatureUiState featureState = new FeatureUiState();
     private ScrollView currentScroll;
     int BG, SURFACE, CARD, SUBTLE, TEXT, MUTED, BLUE, GREEN, BORDER;
-    private int[] tileColors;
+    int[] tileColors;
     private String activeTheme = "light";
     private final Deque<Runnable> backStack = new ArrayDeque<>();
     private Runnable currentScreen;
@@ -9351,7 +9352,7 @@ public class MainActivity extends Activity {
     /** Search query of the settings root page; kept while the page re-renders. */
     private String settingsQuery="";
 
-    private HomeScreen.Palette settingsPalette(){
+    HomeScreen.Palette settingsPalette(){
         return new HomeScreen.Palette(BG,CARD,SUBTLE,TEXT,MUTED,GREEN,BORDER,tileColors,"dark".equals(activeTheme));
     }
 
@@ -9394,6 +9395,9 @@ public class MainActivity extends Activity {
                 accent[1],()->navigate(this::showSettingsGitAgentWorkspace),settingsAgentSections(owner)));
         categories.add(new SettingsScreen.Category(R.drawable.ic_history,"Облако и синхронизация",
                 settingsCloudSubtitle(),accent[5],()->navigate(this::showSettingsCloud),settingsCloudSections()));
+        categories.add(new SettingsScreen.Category(R.drawable.ic_search,"Справка",
+                "Подробное руководство: что и как делать в приложении",
+                accent[4],()->navigate(helpScreens::root),helpScreens.searchSections()));
         categories.add(new SettingsScreen.Category(R.drawable.ic_settings,"О приложении",
                 "Версия "+BuildConfig.VERSION_NAME+" · диагностика",
                 accent[7],()->navigate(this::showSettingsAbout),settingsAboutSections()));
