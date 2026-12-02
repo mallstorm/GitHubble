@@ -3507,11 +3507,68 @@ public class MainActivity extends Activity {
                 navigate(MainActivity.this::showGitHubInbox);
             }
             @Override public void openBuilds(){navigate(MainActivity.this::showBuildCenter);}
+            @Override public void watchBuilds(app.githubble.mobile.ui.ActivityScreen.BuildListener listener){
+                startBuildWatch(listener);
+            }
+            @Override public void loadCommit(String repository,String sha,
+                    java.util.function.Consumer<CommitDetailController.Detail> done,
+                    java.util.function.Consumer<String> failed){
+                io.execute(()->{
+                    try{
+                        CommitDetailController.Detail detail=new CommitDetailController(api).load(repository,sha);
+                        runOnUiThread(()->done.accept(detail));
+                    }catch(Exception error){
+                        String message=error.getMessage()==null?error.getClass().getSimpleName():error.getMessage();
+                        runOnUiThread(()->failed.accept(message));
+                    }
+                });
+            }
             @Override public void openRepository(String repository){
                 if(repository!=null&&repository.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))
                     navigate(()->showRepository(repository));
             }
         };
+    }
+
+    /** Live build counter for the Activity tiles: local data at once, then GitHub every 30 s while builds run (2 min otherwise). */
+    private void startBuildWatch(app.githubble.mobile.ui.ActivityScreen.BuildListener listener){
+        final long generation=screenGeneration.get();
+        final Runnable[] tick=new Runnable[1];
+        tick[0]=()->{
+            if(generation!=screenGeneration.get()||!"Активность".equals(currentTitle))return;
+            int[] local=buildCounts();
+            listener.onBuilds(local[0],local[1]);
+            io.execute(()->{
+                try{if(!BuildMonitor.watched(this).isEmpty())BuildMonitor.scan(getApplicationContext(),false);}
+                catch(Exception ignored){}
+                final int[] counts=buildCounts();
+                runOnUiThread(()->{
+                    if(generation!=screenGeneration.get()||!"Активность".equals(currentTitle))return;
+                    listener.onBuilds(counts[0],counts[1]);
+                    content.postDelayed(tick[0],counts[1]>0?30000L:120000L);
+                });
+            });
+        };
+        tick[0].run();
+    }
+
+    /** {runs started today, runs in progress} from the watched repositories. */
+    private int[] buildCounts(){
+        int today=0,running=0;
+        java.time.LocalDate now=java.time.LocalDate.now();
+        JSONArray runs=BuildMonitor.recent(this);
+        for(int i=0;i<runs.length();i++){
+            JSONObject run=runs.optJSONObject(i);
+            if(run==null)continue;
+            if(!"completed".equals(run.optString("status","")))running++;
+            try{
+                String created=run.optString("run_started_at","");
+                if(created.isEmpty()||"null".equals(created))created=run.optString("created_at","");
+                if(java.time.OffsetDateTime.parse(created).atZoneSameInstant(java.time.ZoneId.systemDefault())
+                        .toLocalDate().equals(now))today++;
+            }catch(Exception ignored){}
+        }
+        return new int[]{today,running};
     }
 
     private List<JSONObject> readCachedActivity(String account){

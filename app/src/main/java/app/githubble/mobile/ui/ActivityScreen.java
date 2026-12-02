@@ -7,7 +7,13 @@ import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.HorizontalScrollView;
+import android.app.DatePickerDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.widget.FrameLayout;
+import android.widget.PopupMenu;
+import android.widget.Toast;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -17,19 +23,35 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+import org.json.JSONArray;
 import org.json.JSONObject;
+import app.githubble.mobile.controller.CommitDetailController;
 import app.githubble.mobile.R;
 
 /** Native GitHubble activity timeline. All values come from the available GitHub feed. */
 public final class ActivityScreen {
+    public interface BuildListener { void onBuilds(int today,int running); }
+
     public interface Actions {
         void openEvent(JSONObject event);
         void refresh();
         void openGitHubNotifications();
         void openBuilds();
         void openRepository(String repository);
+        /** Starts a live counter of builds; called on the UI thread until the screen is left. */
+        void watchBuilds(BuildListener listener);
+        void loadCommit(String repository,String sha,Consumer<CommitDetailController.Detail> done,Consumer<String> failed);
     }
+
+    private static final int PERIOD_ALL=0,PERIOD_TODAY=1,PERIOD_YESTERDAY=2,PERIOD_WEEK=3,PERIOD_MONTH=4,PERIOD_DAY=5;
+    private static final int GREEN_ADD=0xFF2E9E4F,RED_DEL=0xFFD64545,BUILD_TINT=0xFF2A8FBD;
 
     private final Activity activity;
     private final LinearLayout content;
@@ -37,16 +59,18 @@ public final class ActivityScreen {
     private final int card, textColor, muted, green, border, subtle;
     private final boolean dark;
     private LinearLayout feedHost;
-    private LinearLayout rankingHost;
-    private LinearLayout filterHost;
     private LinearLayout statsHost;
     private TextView status;
+    private TextView periodButton;
+    private TextView feedTitle;
     private String selected="Все";
+    private int period=PERIOD_ALL;
+    private LocalDate pickedDay=LocalDate.now();
+    private int buildsToday=0,buildsRunning=0;
     private List<JSONObject> feed = new ArrayList<>();
-    private List<JSONObject> rankedRepositories = new ArrayList<>();
-    private int visibleRanked=6;
     private int visibleEvents=40;
-    private static final String[] FILTERS={"Все","Коммиты","Репозитории","PR","Issues","Обсуждения","Сборки"};
+    private final Set<String> expanded=new HashSet<>();
+    private final Map<String,CommitDetailController.Detail> commitCache=new HashMap<>();
 
     public ActivityScreen(Activity activity, LinearLayout content, Actions actions,
                           int card,int textColor,int muted,int green,int border,int subtle,boolean dark) {
@@ -73,7 +97,7 @@ public final class ActivityScreen {
         LinearLayout titleBlock=vertical();
         titleBlock.setPadding(dp(11),0,0,0);
         TextView title=label("Активность GitHub",19,true,textColor);
-        TextView subtitle=label("Коммиты, изменения и проекты — включая доступные private",11,false,muted);
+        TextView subtitle=label("Уведомления GitHub: упоминания, ревью, сборки",11,false,muted);
         subtitle.setMaxLines(2);
         subtitle.setEllipsize(TextUtils.TruncateAt.END);
         titleBlock.addView(title);
@@ -81,37 +105,39 @@ public final class ActivityScreen {
         hero.addView(titleBlock,new LinearLayout.LayoutParams(0,-2,1));
         TextView more=label("›",25,false,muted);
         more.setGravity(Gravity.CENTER);
-        more.setContentDescription("Открыть уведомления на сайте GitHub");
-        more.setOnClickListener(v->actions.openGitHubNotifications());
         hero.addView(more,new LinearLayout.LayoutParams(dp(24),dp(48)));
+        hero.setContentDescription("Открыть уведомления GitHub");
+        hero.setOnClickListener(v->actions.openGitHubNotifications());
         add(hero,0,dp(9));
 
-        HorizontalScrollView scroller=new HorizontalScrollView(activity);
-        scroller.setHorizontalScrollBarEnabled(false);
-        filterHost=horizontal(Gravity.CENTER_VERTICAL);
-        scroller.addView(filterHost);
-        add(scroller,dp(43),dp(9));
-        buildFilters();
-
         statsHost=vertical();
-        add(statsHost,0,dp(9));
-        TextView rankedTitle=label("Репозитории по последней активности",16,true,textColor);
-        add(rankedTitle,0,dp(7));
-        TextView rankedHint=label("Последний push, событие или открытие в GitHubble. Не по дате создания.",10,false,muted);
-        rankedHint.setMaxLines(2);
-        add(rankedHint,0,dp(7));
-        rankingHost=vertical();
-        add(rankingHost,0,dp(9));
-        TextView timelineTitle=label("История изменений и коммитов",16,true,textColor);
-        add(timelineTitle,0,dp(7));
-        status=label(initialStatus,11,false,muted);
-        status.setMaxLines(4);
+        add(statsHost,0,dp(10));
+
+        LinearLayout header=horizontal(Gravity.CENTER_VERTICAL);
+        feedTitle=label("Лента",17,true,textColor);
+        header.addView(feedTitle,new LinearLayout.LayoutParams(0,-2,1));
+        periodButton=label(periodLabel()+"  ▾",13,true,green);
+        periodButton.setGravity(Gravity.CENTER);
+        periodButton.setPadding(dp(12),0,dp(12),0);
+        periodButton.setBackground(round(mix(card,green,dark?.14f:.07f),14,border,1));
+        periodButton.setContentDescription("Период ленты");
+        periodButton.setOnClickListener(v->showPeriodMenu());
+        header.addView(periodButton,new LinearLayout.LayoutParams(-2,dp(38)));
+        add(header,0,dp(4));
+
+        status=label(initialStatus,10,false,muted);
+        status.setMaxLines(3);
         status.setEllipsize(TextUtils.TruncateAt.END);
         status.setOnClickListener(v->actions.refresh());
-        add(status,dp(20),dp(3));
+        add(status,0,dp(6));
         feedHost=vertical();
         add(feedHost,0,0);
         setFeed(initial);
+        actions.watchBuilds((today,running)->{
+            buildsToday=today;
+            buildsRunning=running;
+            drawStats();
+        });
     }
 
     public void setStatus(String value) {
@@ -125,90 +151,80 @@ public final class ActivityScreen {
         drawTimeline();
     }
 
-    public void setRankedRepositories(List<JSONObject> ranked){
-        rankedRepositories=ranked==null?new ArrayList<>():new ArrayList<>(ranked);
-        visibleRanked=6;
-        drawRanking();
-    }
+    /** Kept for callers; the ranked list no longer lives on this screen. */
+    public void setRankedRepositories(List<JSONObject> ranked){}
 
-    private void drawRanking(){
-        if(rankingHost==null)return;
-        rankingHost.removeAllViews();
-        if(rankedRepositories.isEmpty()){
-            TextView empty=label("Пока нет синхронизированных репозиториев. Обновите ленту или проверьте доступ GitHub App.",12,false,muted);
-            empty.setPadding(dp(11),dp(12),dp(11),dp(12));
-            empty.setBackground(round(card,14,border,1));
-            rankingHost.addView(empty);
-            return;
-        }
-        int max=Math.min(visibleRanked,rankedRepositories.size());
-        for(int i=0;i<max;i++){
-            JSONObject entry=rankedRepositories.get(i);
-            String repo=entry.optString("repo","");
-            if(repo.isEmpty())continue;
-            LinearLayout row=horizontal(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(10),dp(9),dp(8),dp(9));
-            row.setBackground(round(i==0?mix(card,green,dark?.17f:.075f):card,14,border,1));
-            TextView rank=label(Integer.toString(i+1),15,true,i<3?green:muted);
-            rank.setGravity(Gravity.CENTER);
-            row.addView(rank,new LinearLayout.LayoutParams(dp(24),dp(40)));
-            LinearLayout body=vertical();
-            body.setPadding(dp(8),0,dp(2),0);
-            TextView name=label(repo+(entry.optBoolean("private",false)?" · Private":""),13,true,textColor);
-            name.setMaxLines(2);
-            name.setEllipsize(TextUtils.TruncateAt.END);
-            body.addView(name);
-            String reason=entry.optString("reason","Активность");
-            TextView details=label(reason+" · "+relativeTime(entry.optString("updated_at","")),10,false,muted);
-            details.setMaxLines(2);
-            body.addView(details);
-            row.addView(body,new LinearLayout.LayoutParams(0,-2,1));
-            TextView arrow=label("›",23,false,green);
-            row.addView(arrow,new LinearLayout.LayoutParams(dp(20),dp(42)));
-            row.setContentDescription("Репозиторий номер "+(i+1)+": "+repo+", "+reason);
-            row.setOnClickListener(v->actions.openRepository(repo));
-            LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);
-            rp.setMargins(0,0,0,dp(5));
-            rankingHost.addView(row,rp);
-        }
-        if(visibleRanked<rankedRepositories.size()){
-            TextView more=label("Показать ещё репозитории · "+(rankedRepositories.size()-max)+"  ›",12,true,green);
-            more.setGravity(Gravity.CENTER);
-            more.setOnClickListener(v->{
-                visibleRanked+=12;
-                drawRanking();
-            });
-            rankingHost.addView(more,new LinearLayout.LayoutParams(-1,dp(46)));
+    private String periodLabel(){
+        switch(period){
+            case PERIOD_TODAY: return "Сегодня";
+            case PERIOD_YESTERDAY: return "Вчера";
+            case PERIOD_WEEK: return "7 дней";
+            case PERIOD_MONTH: return "30 дней";
+            case PERIOD_DAY: return pickedDay.format(DateTimeFormatter.ofPattern("d MMM yyyy",new Locale("ru")));
+            default: return "Весь период";
         }
     }
 
-    private void buildFilters(){
-        filterHost.removeAllViews();
-        for(String filter:FILTERS){
-            boolean active=filter.equals(selected);
-            TextView chip=label(filter,12,active,active?Color.WHITE:textColor);
-            chip.setGravity(Gravity.CENTER);
-            chip.setPadding(dp(12),0,dp(12),0);
-            chip.setBackground(round(active?green:card,14,active?green:border,active?0:1));
-            chip.setOnClickListener(v->{
-                if("Сборки".equals(filter)){actions.openBuilds();return;}
-                selected=filter;
-                visibleEvents=40;
-                buildFilters();
-                drawTimeline();
-            });
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,dp(38));
-            p.setMargins(0,0,dp(6),0);
-            filterHost.addView(chip,p);
+    private void showPeriodMenu(){
+        PopupMenu menu=new PopupMenu(activity,periodButton);
+        menu.getMenu().add(0,PERIOD_ALL,0,"Весь период");
+        menu.getMenu().add(0,PERIOD_TODAY,1,"Сегодня");
+        menu.getMenu().add(0,PERIOD_YESTERDAY,2,"Вчера");
+        menu.getMenu().add(0,PERIOD_WEEK,3,"Последние 7 дней");
+        menu.getMenu().add(0,PERIOD_MONTH,4,"Последние 30 дней");
+        menu.getMenu().add(0,PERIOD_DAY,5,"Выбрать день…");
+        menu.setOnMenuItemClickListener(item->{
+            int id=item.getItemId();
+            if(id==PERIOD_DAY){
+                LocalDate base=period==PERIOD_DAY?pickedDay:LocalDate.now();
+                DatePickerDialog dialog=new DatePickerDialog(activity,(view,y,m,d)->{
+                    pickedDay=LocalDate.of(y,m+1,d);
+                    applyPeriod(PERIOD_DAY);
+                },base.getYear(),base.getMonthValue()-1,base.getDayOfMonth());
+                dialog.getDatePicker().setMaxDate(System.currentTimeMillis());
+                dialog.show();
+            }else applyPeriod(id);
+            return true;
+        });
+        menu.show();
+    }
+
+    private void applyPeriod(int value){
+        period=value;
+        visibleEvents=40;
+        periodButton.setText(periodLabel()+"  ▾");
+        drawTimeline();
+    }
+
+    private boolean inPeriod(JSONObject event){
+        if(period==PERIOD_ALL)return true;
+        LocalDate day=localDay(event);
+        LocalDate today=LocalDate.now();
+        switch(period){
+            case PERIOD_TODAY: return day.equals(today);
+            case PERIOD_YESTERDAY: return day.equals(today.minusDays(1));
+            case PERIOD_WEEK: return !day.isBefore(today.minusDays(6));
+            case PERIOD_MONTH: return !day.isBefore(today.minusDays(29));
+            case PERIOD_DAY: return day.equals(pickedDay);
+            default: return true;
         }
+    }
+
+    private void select(String filter){
+        selected=selected.equals(filter)?"Все":filter;
+        visibleEvents=40;
+        drawStats();
+        drawTimeline();
     }
 
     private void drawStats(){
         if(statsHost==null)return;
         statsHost.removeAllViews();
         int today=0,pr=0,issues=0,discussions=0,releases=0,commits=0;
+        LocalDate now=LocalDate.now();
         for(JSONObject event:feed){
-            if(localDay(event).equals(LocalDate.now()))today++;
+            if(!localDay(event).equals(now))continue;
+            today++;
             String kind=category(event);
             if("PR".equals(kind))pr++;
             else if("Issues".equals(kind))issues++;
@@ -217,70 +233,112 @@ public final class ActivityScreen {
             else if("Коммиты".equals(kind))commits++;
         }
         LinearLayout row=horizontal(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(9),dp(11),dp(9),dp(10));
+        row.setPadding(dp(5),dp(6),dp(5),dp(6));
         row.setBackground(round(card,16,border,1));
         LinearLayout total=vertical();
-        TextView number=label(Integer.toString(today),26,true,green);
+        total.setGravity(Gravity.CENTER);
+        total.setPadding(dp(4),dp(4),dp(4),dp(4));
+        boolean all="Все".equals(selected);
+        if(all)total.setBackground(round(mix(card,green,dark?.2f:.1f),12,green,1));
+        TextView number=label(Integer.toString(today),24,true,green);
+        number.setGravity(Gravity.CENTER);
         total.addView(number);
-        TextView caption=label("событий в ленте сегодня",10,false,muted);
+        TextView caption=label("событий сегодня",9,false,muted);
+        caption.setGravity(Gravity.CENTER);
         caption.setMaxLines(2);
         total.addView(caption);
-        row.addView(total,new LinearLayout.LayoutParams(0,-2,1.2f));
+        total.setContentDescription("Все события, сегодня "+today);
+        total.setOnClickListener(v->{selected="Все";visibleEvents=40;drawStats();drawTimeline();});
+        row.addView(total,new LinearLayout.LayoutParams(0,-1,1.25f));
         View divider=new View(activity);
         divider.setBackgroundColor(border);
-        row.addView(divider,new LinearLayout.LayoutParams(dp(1),dp(43)));
-        miniStat(row,R.drawable.ic_pull_request,pr,"PR",0xFF347DE2);
-        miniStat(row,R.drawable.ic_issue,issues,"Issues",0xFFDF455B);
-        miniStat(row,R.drawable.ic_discussion,discussions,"Темы",0xFF8C50D7);
-        miniStat(row,R.drawable.ic_release,releases,"Релизы",0xFFE98830);
-        miniStat(row,R.drawable.ic_repository,commits,"Коммиты",green);
-        statsHost.addView(row,new LinearLayout.LayoutParams(-1,dp(85)));
+        LinearLayout.LayoutParams dv=new LinearLayout.LayoutParams(dp(1),dp(43));
+        dv.setMargins(dp(2),0,dp(2),0);
+        row.addView(divider,dv);
+        tile(row,R.drawable.ic_pull_request,pr,"PR","PR",tint("PR"),0);
+        tile(row,R.drawable.ic_issue,issues,"Issues","Issues",tint("Issues"),0);
+        tile(row,R.drawable.ic_discussion,discussions,"Темы","Обсуждения",tint("Обсуждения"),0);
+        tile(row,R.drawable.ic_release,releases,"Релизы","Релизы",tint("Релизы"),0);
+        tile(row,R.drawable.ic_repository,commits,"Коммиты","Коммиты",tint("Коммиты"),0);
+        tile(row,R.drawable.ic_android,buildsToday,"Сборки","Сборки",BUILD_TINT,buildsRunning);
+        statsHost.addView(row,new LinearLayout.LayoutParams(-1,dp(78)));
     }
 
-    private void miniStat(LinearLayout host,int drawable,int value,String description,int tint) {
+    private void tile(LinearLayout host,int drawable,int value,String name,String filter,int tint,int badge){
+        boolean active=filter.equals(selected);
         LinearLayout cell=vertical();
         cell.setGravity(Gravity.CENTER);
+        cell.setPadding(dp(1),dp(4),dp(1),dp(4));
+        if(active)cell.setBackground(round(mix(card,tint,dark?.24f:.14f),12,tint,1));
+        FrameLayout iconBox=new FrameLayout(activity);
         ImageView image=icon(drawable,tint);
-        cell.addView(image,new LinearLayout.LayoutParams(dp(20),dp(20)));
-        TextView count=label(Integer.toString(value),12,true,textColor);
+        iconBox.addView(image,new FrameLayout.LayoutParams(dp(20),dp(20),Gravity.CENTER));
+        if(badge>0){
+            TextView dot=label(badge>9?"9+":Integer.toString(badge),9,true,Color.WHITE);
+            dot.setGravity(Gravity.CENTER);
+            dot.setBackground(round(0xFFE5484D,9,0,0));
+            FrameLayout.LayoutParams badgeLp=new FrameLayout.LayoutParams(dp(16),dp(16),Gravity.TOP|Gravity.END);
+            iconBox.addView(dot,badgeLp);
+        }
+        cell.addView(iconBox,new LinearLayout.LayoutParams(dp(30),dp(22)));
+        TextView count=label(Integer.toString(value),13,true,textColor);
         count.setGravity(Gravity.CENTER);
         cell.addView(count);
-        TextView name=label(description,8,false,muted);
-        name.setSingleLine(true);
-        name.setEllipsize(TextUtils.TruncateAt.END);
-        name.setGravity(Gravity.CENTER);
-        cell.addView(name);
-        host.addView(cell,new LinearLayout.LayoutParams(0,-1,1));
+        TextView caption2=label("Сборки".equals(name)?"Сборки ↗":name,10,false,muted);
+        caption2.setSingleLine(true);
+        caption2.setEllipsize(TextUtils.TruncateAt.END);
+        caption2.setGravity(Gravity.CENTER);
+        cell.addView(caption2);
+        cell.setContentDescription(name+" сегодня: "+value+("Сборки".equals(name)&&badge>0?", идут сейчас: "+badge:""));
+        cell.setOnClickListener(v->{
+            if("Сборки".equals(filter)){actions.openBuilds();return;}
+            select(filter);
+        });
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
+        lp.setMargins(dp(1),0,dp(1),0);
+        host.addView(cell,lp);
+    }
+
+    private int tint(String kind){
+        return "PR".equals(kind)?0xFF367EE2:"Issues".equals(kind)?0xFFDF455B:
+                "Обсуждения".equals(kind)?0xFF8C50D7:"Релизы".equals(kind)?0xFFE98830:green;
     }
 
     private void drawTimeline(){
         if(feedHost==null)return;
+        if(feedTitle!=null)feedTitle.setText("Все".equals(selected)?"Лента":"Лента · "+selected);
         feedHost.removeAllViews();
         List<JSONObject> matching=new ArrayList<>();
-        for(JSONObject event:feed)if(matches(event))matching.add(event);
+        for(JSONObject event:feed)if(matches(event)&&inPeriod(event))matching.add(event);
         if(matching.isEmpty()){
             TextView empty=label(feed.isEmpty()
-                    ?"Нет доступных событий. Нажмите «Обновить» или проверьте доступ GitHub."
-                    :"В выбранной категории событий пока нет.",13,false,muted);
+                    ?"Нет доступных событий. Нажмите на строку статуса, чтобы обновить, или проверьте доступ GitHub."
+                    :"За выбранный период и в этой категории событий нет.",13,false,muted);
             empty.setPadding(dp(12),dp(18),dp(12),dp(18));
             empty.setBackground(round(card,14,border,1));
             feedHost.addView(empty);
             return;
         }
         LocalDate today=LocalDate.now(), yesterday=today.minusDays(1);
+        Map<String,Integer> counts=new LinkedHashMap<>();
+        for(JSONObject event:matching){
+            String group=groupName(localDay(event),today,yesterday);
+            Integer old=counts.get(group);
+            counts.put(group,old==null?1:old+1);
+        }
         String previous="";
         int shown=0;
         for(JSONObject event:matching){
             if(shown++>=visibleEvents)break;
-            LocalDate date=localDay(event);
-            String group=date.equals(LocalDate.MIN)?"Без даты":date.equals(today)?"Сегодня":date.equals(yesterday)?"Вчера":
-                    date.getYear()==today.getYear()?"Ранее · "+date.format(DateTimeFormatter.ofPattern("d MMMM",new Locale("ru"))):
-                            date.format(DateTimeFormatter.ofPattern("d MMMM yyyy",new Locale("ru")));
+            String group=groupName(localDay(event),today,yesterday);
             if(!group.equals(previous)){
                 previous=group;
-                TextView heading=label(group,19,true,textColor);
+                LinearLayout heading=horizontal(Gravity.CENTER_VERTICAL);
+                heading.addView(label(group,15,true,textColor),new LinearLayout.LayoutParams(0,-2,1));
+                int n=counts.get(group);
+                heading.addView(label(n+" "+plural(n),12,false,muted));
                 LinearLayout.LayoutParams headingP=new LinearLayout.LayoutParams(-1,-2);
-                headingP.setMargins(0,dp(8),0,dp(9));
+                headingP.setMargins(dp(2),dp(8),dp(2),dp(7));
                 feedHost.addView(heading,headingP);
             }
             addEvent(event);
@@ -297,12 +355,22 @@ public final class ActivityScreen {
         }
     }
 
+    private String groupName(LocalDate date,LocalDate today,LocalDate yesterday){
+        return date.equals(LocalDate.MIN)?"Без даты":date.equals(today)?"Сегодня":date.equals(yesterday)?"Вчера":
+                date.getYear()==today.getYear()?date.format(DateTimeFormatter.ofPattern("d MMMM",new Locale("ru"))):
+                        date.format(DateTimeFormatter.ofPattern("d MMMM yyyy",new Locale("ru")));
+    }
+
+    private String plural(int n){
+        int m=n%100,d=n%10;
+        if(m>=11&&m<=14)return "событий";
+        if(d==1)return "событие";
+        if(d>=2&&d<=4)return "события";
+        return "событий";
+    }
+
     private boolean matches(JSONObject event){
-        if("Все".equals(selected))return true;
-        String category=category(event);
-        if("Репозитории".equals(selected))
-            return "Релизы".equals(category)||"Коммиты".equals(category)||"Репозитории".equals(category);
-        return selected.equals(category);
+        return "Все".equals(selected)||selected.equals(category(event));
     }
 
     private String category(JSONObject event){
@@ -317,68 +385,205 @@ public final class ActivityScreen {
     }
 
     private void addEvent(JSONObject event){
-        String repo=event.optString("repo","");
-        if(repo.isEmpty())repo="GitHub";
-        String kind=category(event);
-        int tint= "PR".equals(kind)?0xFF367EE2:"Issues".equals(kind)?0xFFDF455B:
-                "Обсуждения".equals(kind)?0xFF8C50D7:"Релизы".equals(kind)?0xFFE98830:green;
+        final String repo=event.optString("repo","").isEmpty()?"GitHub":event.optString("repo","");
+        final String kind=category(event);
+        int tint=tint(kind);
         int res= "PR".equals(kind)?R.drawable.ic_pull_request:
                 "Issues".equals(kind)?R.drawable.ic_issue:
                 "Обсуждения".equals(kind)?R.drawable.ic_discussion:
-                "Релизы".equals(kind)?R.drawable.ic_release:
-                "Коммиты".equals(kind)?R.drawable.ic_pull_request:R.drawable.ic_repository;
+                "Релизы".equals(kind)?R.drawable.ic_release:R.drawable.ic_repository;
+        final String key=Integer.toString(event.toString().hashCode());
+        boolean open=expanded.contains(key);
 
-        LinearLayout tile=horizontal(Gravity.CENTER_VERTICAL);
-        tile.setPadding(dp(9),dp(8),dp(8),dp(8));
-        tile.setBackground(round(card,15,border,1));
+        LinearLayout tile=vertical();
+        tile.setBackground(round(open?mix(card,tint,dark?.12f:.05f):card,15,open?mix(border,tint,.5f):border,1));
+        LinearLayout head=horizontal(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(9),dp(9),dp(6),dp(9));
         ImageView icon=icon(res,Color.WHITE);
-        icon.setBackground(round(tint,11,0,0));
-        icon.setPadding(dp(9),dp(9),dp(9),dp(9));
-        tile.addView(icon,new LinearLayout.LayoutParams(dp(43),dp(43)));
+        icon.setBackground(round(tint,20,0,0));
+        icon.setPadding(dp(10),dp(10),dp(10),dp(10));
+        head.addView(icon,new LinearLayout.LayoutParams(dp(40),dp(40)));
         LinearLayout description=vertical();
-        description.setPadding(dp(10),0,dp(3),0);
-        TextView project=label(repo,13,true,textColor);
+        description.setPadding(dp(10),0,dp(4),0);
+        TextView project=label(repo,14,true,textColor);
         project.setSingleLine(true);
         project.setEllipsize(TextUtils.TruncateAt.END);
         description.addView(project);
         String text=event.optString("title","Событие GitHub");
         if("Коммиты".equals(kind)){
             String lower=text.toLowerCase(Locale.ROOT);
-            if(lower.startsWith("feat(")||lower.startsWith("feat:"))
-                text="Реализовано · "+text;
-            else if(lower.startsWith("fix(")||lower.startsWith("fix:"))
-                text="Исправлено · "+text;
+            if(lower.startsWith("feat(")||lower.startsWith("feat:"))text="Реализовано · "+text;
+            else if(lower.startsWith("fix(")||lower.startsWith("fix:"))text="Исправлено · "+text;
         }
         int number=event.optInt("number",0);
         if(number>0&&!text.contains("#"+number))text+="#"+number;
-        TextView title=label(text,11,false,textColor);
-        title.setMaxLines("Коммиты".equals(kind)?4:2);
+        TextView title=label(text,12,true,textColor);
+        title.setMaxLines(open?6:2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         description.addView(title);
-        String details=event.optString("summary","");
-        if(!details.isEmpty()){
-            TextView summary=label(details,10,false,muted);
-            summary.setMaxLines("Коммиты".equals(kind)?3:1);
+        String summaryText=event.optString("summary","");
+        if(!summaryText.isEmpty()&&!open){
+            TextView summary=label(summaryText,11,false,muted);
+            summary.setMaxLines(1);
             summary.setEllipsize(TextUtils.TruncateAt.END);
             description.addView(summary);
         }
-        String date=relativeTime(event.optString("updated_at",""));
-        if("Коммиты".equals(kind)&&event.optString("sha","").length()>=8){
-            String author=event.optString("author","");
-            date=event.optString("sha","").substring(0,8)
-                    +(author.isEmpty()?"":" · "+author)+" · "+date;
+        head.addView(description,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout right=vertical();
+        right.setGravity(Gravity.CENTER_HORIZONTAL);
+        String when=timeOf(event.optString("updated_at",""));
+        TextView age=label(when,11,false,muted);
+        age.setGravity(Gravity.END);
+        right.addView(age);
+        TextView chevron=label("›",24,false,muted);
+        chevron.setGravity(Gravity.CENTER);
+        chevron.setRotation(open?-90f:90f);
+        right.addView(chevron,new LinearLayout.LayoutParams(dp(26),dp(26)));
+        head.addView(right,new LinearLayout.LayoutParams(-2,-2));
+        head.setContentDescription(repo+": "+text+", "+when+(open?". Свернуть":". Развернуть"));
+        tile.addView(head);
+
+        if(open){
+            LinearLayout panel=vertical();
+            panel.setPadding(dp(12),0,dp(12),dp(10));
+            fillDetails(panel,event,kind,repo,tint);
+            tile.addView(panel);
         }
-        TextView age=label(date,10,false,muted);
-        description.addView(age);
-        tile.addView(description,new LinearLayout.LayoutParams(0,-2,1));
-        TextView arrow=label("›",25,false,muted);
-        arrow.setGravity(Gravity.CENTER);
-        tile.addView(arrow,new LinearLayout.LayoutParams(dp(21),dp(38)));
-        tile.setContentDescription(repo+": "+text+", "+date);
-        tile.setOnClickListener(v->actions.openEvent(event));
+        head.setOnClickListener(v->{
+            if(!expanded.remove(key))expanded.add(key);
+            drawTimeline();
+        });
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
-        p.setMargins(0,0,0,dp(7));
+        p.setMargins(0,0,0,dp(6));
         feedHost.addView(tile,p);
+    }
+
+    private void fillDetails(LinearLayout panel,JSONObject event,String kind,String repo,int tint){
+        String sha=event.optString("sha","");
+        boolean commit="Коммиты".equals(kind)&&CommitDetailController.validSha(sha);
+        String summary=event.optString("summary","");
+        if(commit){
+            LinearLayout line=horizontal(Gravity.CENTER_VERTICAL);
+            line.setPadding(dp(8),dp(6),dp(6),dp(6));
+            line.setBackground(round(mix(card,tint,dark?.2f:.1f),11,0,0));
+            TextView code=label("</>  "+sha.substring(0,Math.min(7,sha.length())),12,true,tint);
+            code.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);
+            line.addView(code,new LinearLayout.LayoutParams(0,-2,1));
+            ImageView copy=icon(R.drawable.ic_msg_copy,muted);
+            copy.setPadding(dp(6),dp(6),dp(6),dp(6));
+            copy.setContentDescription("Скопировать SHA");
+            copy.setOnClickListener(v->{
+                ClipboardManager clipboard=(ClipboardManager)activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                if(clipboard!=null)clipboard.setPrimaryClip(ClipData.newPlainText("SHA",sha));
+                Toast.makeText(activity,"SHA скопирован",Toast.LENGTH_SHORT).show();
+            });
+            line.addView(copy,new LinearLayout.LayoutParams(dp(34),dp(34)));
+            panel.addView(line,new LinearLayout.LayoutParams(-1,-2));
+            String author=event.optString("author","");
+            if(!author.isEmpty()){
+                TextView by=label("Автор: "+author,12,false,muted);
+                by.setPadding(dp(2),dp(6),0,0);
+                panel.addView(by);
+            }
+            final LinearLayout stats=vertical();
+            stats.setPadding(0,dp(6),0,0);
+            panel.addView(stats);
+            String cacheKey=repo+"@"+sha;
+            CommitDetailController.Detail cached=commitCache.get(cacheKey);
+            if(cached!=null)drawCommitFiles(stats,cached);
+            else{
+                TextView loading=label("Загружаем изменения…",12,false,muted);
+                stats.addView(loading);
+                actions.loadCommit(repo,sha,detail->{
+                    commitCache.put(cacheKey,detail);
+                    stats.removeAllViews();
+                    drawCommitFiles(stats,detail);
+                },error->{
+                    stats.removeAllViews();
+                    stats.addView(label("Не удалось загрузить изменения: "+error,12,false,RED_DEL));
+                });
+            }
+        }else if(!summary.isEmpty()){
+            TextView body=label(summary,12,false,muted);
+            body.setPadding(dp(2),0,0,dp(2));
+            panel.addView(body);
+        }
+        TextView open=label(openLabel(kind,commit)+"  ›",13,true,green);
+        open.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        open.setMinHeight(dp(40));
+        open.setOnClickListener(v->actions.openEvent(event));
+        panel.addView(open,new LinearLayout.LayoutParams(-1,-2));
+    }
+
+    private String openLabel(String kind,boolean commit){
+        if(commit)return "Открыть коммит";
+        if("PR".equals(kind))return "Открыть Pull Request";
+        if("Issues".equals(kind))return "Открыть Issue";
+        if("Обсуждения".equals(kind))return "Открыть обсуждение";
+        if("Релизы".equals(kind))return "Открыть репозиторий";
+        return "Открыть";
+    }
+
+    private void drawCommitFiles(LinearLayout host,CommitDetailController.Detail detail){
+        JSONArray files=detail.files==null?new JSONArray():detail.files;
+        int added=0,removed=0;
+        JSONObject stats=detail.commit==null?null:detail.commit.optJSONObject("stats");
+        if(stats!=null){added=stats.optInt("additions",0);removed=stats.optInt("deletions",0);}
+        else for(int i=0;i<files.length();i++){
+            JSONObject f=files.optJSONObject(i);
+            if(f!=null){added+=f.optInt("additions",0);removed+=f.optInt("deletions",0);}
+        }
+        LinearLayout summary=horizontal(Gravity.CENTER_VERTICAL);
+        TextView plus=label("+"+added+" добавлено",12,true,GREEN_ADD);
+        TextView minus=label("−"+removed+" удалено",12,true,RED_DEL);
+        TextView count=label(files.length()+" "+filesWord(files.length()),12,true,textColor);
+        summary.addView(plus,new LinearLayout.LayoutParams(0,-2,1));
+        summary.addView(minus,new LinearLayout.LayoutParams(0,-2,1));
+        summary.addView(count);
+        host.addView(summary,new LinearLayout.LayoutParams(-1,-2));
+        int max=Math.min(10,files.length());
+        for(int i=0;i<max;i++){
+            JSONObject f=files.optJSONObject(i);
+            if(f==null)continue;
+            String status=f.optString("status","modified");
+            String glyph="added".equals(status)?"+":"removed".equals(status)?"−":"renamed".equals(status)?"→":"~";
+            int gc="added".equals(status)?GREEN_ADD:"removed".equals(status)?RED_DEL:"renamed".equals(status)?0xFF367EE2:0xFFE98830;
+            LinearLayout row=horizontal(Gravity.CENTER_VERTICAL);
+            row.setPadding(0,dp(6),0,dp(6));
+            TextView g=label(glyph,12,true,gc);
+            g.setGravity(Gravity.CENTER);
+            g.setBackground(round(mix(card,gc,.18f),9,0,0));
+            row.addView(g,new LinearLayout.LayoutParams(dp(20),dp(20)));
+            TextView name=label(f.optString("filename","файл"),12,false,textColor);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            name.setPadding(dp(8),0,dp(6),0);
+            row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+            int a=f.optInt("additions",0),d=f.optInt("deletions",0);
+            TextView delta=label(a==0&&d==0?status:("+"+a+" −"+d),11,true,a==0&&d==0?muted:(a>=d?GREEN_ADD:RED_DEL));
+            row.addView(delta);
+            View line=new View(activity);
+            line.setBackgroundColor(mix(card,border,.7f));
+            host.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            host.addView(line,new LinearLayout.LayoutParams(-1,1));
+        }
+        if(files.length()>max)host.addView(label("и ещё "+(files.length()-max)+" "+filesWord(files.length()-max),11,false,muted));
+        if(detail.partial&&!detail.warning.isEmpty())host.addView(label(detail.warning,11,false,muted));
+    }
+
+    private String filesWord(int n){
+        int m=n%100,d=n%10;
+        if(m>=11&&m<=14)return "файлов";
+        if(d==1)return "файл";
+        if(d>=2&&d<=4)return "файла";
+        return "файлов";
+    }
+
+    private String timeOf(String iso){
+        try{
+            java.time.ZonedDateTime time=Instant.parse(iso).atZone(ZoneId.systemDefault());
+            return time.format(DateTimeFormatter.ofPattern("HH:mm"));
+        }catch(Exception ignored){return "";}
     }
 
     private LocalDate localDay(JSONObject event){
