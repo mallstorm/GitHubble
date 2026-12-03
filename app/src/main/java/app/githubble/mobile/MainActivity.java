@@ -154,6 +154,7 @@ public class MainActivity extends Activity {
     private final ActionsSecretsScreen actionsSecrets=new ActionsSecretsScreen(this);
     private final RepoSettingsScreens repoSettings=new RepoSettingsScreens(this);
     private final HelpScreens helpScreens=new HelpScreens(this);
+    private final ToolsScreens toolsScreens=new ToolsScreens(this);
     private final IssueTools issueTools=new IssueTools(this);
     private final RepoInfoTools repoInfo=new RepoInfoTools(this);
     private final AccountTools accountTools=new AccountTools(this);
@@ -9555,6 +9556,9 @@ public class MainActivity extends Activity {
                 accent[1],()->navigate(this::showSettingsGitAgentWorkspace),settingsAgentSections(owner)));
         categories.add(new SettingsScreen.Category(R.drawable.ic_history,"Облако и синхронизация",
                 settingsCloudSubtitle(),accent[5],()->navigate(this::showSettingsCloud),settingsCloudSections()));
+        categories.add(new SettingsScreen.Category(R.drawable.ic_tools,"Инструменты",
+                "Здоровье репозиториев · «Поделиться» в GitHub · плитка сборок",
+                accent[6],()->navigate(toolsScreens::root),new ArrayList<>()));
         categories.add(new SettingsScreen.Category(R.drawable.ic_search,"Справка",
                 "Подробное руководство: что и как делать в приложении",
                 accent[4],()->navigate(helpScreens::root),helpScreens.searchSections()));
@@ -11541,6 +11545,13 @@ public class MainActivity extends Activity {
             openRoot(this::showGitHubInbox);
             return;
         }
+        if(i != null && Intent.ACTION_SEND.equals(i.getAction()) && i.getStringExtra(Intent.EXTRA_TEXT) != null) {
+            final String sharedText=i.getStringExtra(Intent.EXTRA_TEXT);
+            final String sharedSubject=i.getStringExtra(Intent.EXTRA_SUBJECT)==null?"":i.getStringExtra(Intent.EXTRA_SUBJECT);
+            i.setAction(null);
+            openRoot(()->toolsScreens.share(sharedSubject,sharedText));
+            return;
+        }
         if(i != null && "app.githubble.mobile.OPEN_TRACKING".equals(i.getAction())) {
             i.setAction(null);
             openRoot(this::showTracking);
@@ -11640,6 +11651,15 @@ public class MainActivity extends Activity {
     private static String readAll(InputStream in)throws Exception{return app.githubble.mobile.util.Streams.readString(in);}
     private static String limit(String s,int n){return s.length()>n?s.substring(0,n)+"\n…":s;}
     void errorDialog(String title,String message){new SheetDialog.Builder(this).setTitle(title).setMessage(message==null?"Неизвестная ошибка":message).setPositiveButton("ОК",null).show();}
+    /** Repositories of the active account from the local snapshot, or null. */
+    JSONArray cachedRepositories(){
+        try{
+            repositoryStore.migrateLegacy(currentAccountId());
+            RepositoryStore.Snapshot snapshot=repositoryStore.read(currentAccountId());
+            return snapshot.hasData()?snapshot.repositories:null;
+        }catch(Exception ignored){return null;}
+    }
+    void openRepositoryScreen(String full){navigate(()->showRepository(full));}
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
 }
 
