@@ -42,9 +42,6 @@ public final class ActivityScreen {
     public interface Actions {
         void openEvent(JSONObject event);
         void refresh();
-        int accountCount();
-        boolean allAccounts();
-        void setAllAccounts(boolean on);
         void openGitHubNotifications();
         void openBuilds();
         void openRepository(String repository);
@@ -123,18 +120,6 @@ public final class ActivityScreen {
         LinearLayout header=horizontal(Gravity.CENTER_VERTICAL);
         feedTitle=label("Лента",17,true,textColor);
         header.addView(feedTitle,new LinearLayout.LayoutParams(0,-2,1));
-        if(actions.accountCount()>1){
-            final boolean all=actions.allAccounts();
-            TextView accounts=label(all?"Все акк.":"1 акк.",12,true,all?green:muted);
-            accounts.setGravity(Gravity.CENTER);
-            accounts.setPadding(dp(10),0,dp(10),0);
-            accounts.setBackground(round(all?mix(card,green,dark?.16f:.09f):mix(card,border,.35f),14,0,0));
-            accounts.setContentDescription(all?"Показаны все аккаунты":"Показан один аккаунт");
-            accounts.setOnClickListener(v->actions.setAllAccounts(!all));
-            LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-2,dp(38));
-            ap.setMargins(0,0,dp(6),0);
-            header.addView(accounts,ap);
-        }
         periodButton=label(periodLabel()+"  ▾",13,true,green);
         periodButton.setGravity(Gravity.CENTER);
         periodButton.setPadding(dp(12),0,dp(12),0);
@@ -445,15 +430,14 @@ public final class ActivityScreen {
         LinearLayout tile=vertical();
         tile.setBackground(round(open?mix(card,tint,dark?.12f:.05f):card,15,open?mix(border,tint,.5f):border,1));
         LinearLayout head=horizontal(Gravity.CENTER_VERTICAL);
-        head.setPadding(dp(8),dp(7),dp(4),dp(7));
+        head.setPadding(dp(8),dp(7),dp(14),dp(7));
         ImageView icon=icon(res,Color.WHITE);
         icon.setBackground(round(tint,20,0,0));
         icon.setPadding(dp(8),dp(8),dp(8),dp(8));
         head.addView(icon,new LinearLayout.LayoutParams(dp(34),dp(34)));
         LinearLayout description=vertical();
         description.setPadding(dp(9),0,dp(3),0);
-        String owner=event.optString("account","");
-        TextView project=label(owner.isEmpty()||!actions.allAccounts()?repo:repo+"  ·  @"+owner,13,true,textColor);
+        TextView project=label(repo,13,true,textColor);
         project.setSingleLine(true);
         project.setEllipsize(TextUtils.TruncateAt.END);
         description.addView(project);
