@@ -5,6 +5,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import app.githubble.mobile.build.NotificationRules;
 import app.githubble.mobile.controller.CommitDetailController;
 import app.githubble.mobile.ui.SettingsScreen;
 import java.time.Instant;
@@ -38,12 +39,41 @@ final class ToolsScreens {
                 () -> a.navigate(() -> share("", ""))));
         c.note("Любую ссылку или текст в другом приложении можно отправить сюда через «Поделиться → GitHubble».");
         sections.add(c);
+        SettingsScreen.Section n = new SettingsScreen.Section("Правила уведомлений");
+        n.add(SettingsScreen.Item.toggle(R.drawable.ic_bell, "Тихие часы",
+                NotificationRules.quietEnabled(a)
+                        ? "Без уведомлений с " + NotificationRules.time(NotificationRules.quietStart(a)) + " до " + NotificationRules.time(NotificationRules.quietEnd(a))
+                        : "Не беспокоить в выбранное время", "тихие часы ночь не беспокоить уведомления",
+                new SettingsScreen.Toggle() {
+                    public boolean get() { return NotificationRules.quietEnabled(a); }
+                    public void set(boolean on) { NotificationRules.setQuietEnabled(a, on); root(); }
+                }));
+        n.add(SettingsScreen.Item.action(R.drawable.ic_history, "Время тихих часов",
+                NotificationRules.time(NotificationRules.quietStart(a)) + " – " + NotificationRules.time(NotificationRules.quietEnd(a)),
+                "тихие часы время начало конец", this::pickQuietRange));
+        String[] modes = {"Все результаты", "Ошибки и готовые файлы", "Только ошибки"};
+        n.add(SettingsScreen.Item.action(R.drawable.ic_android, "Уведомления о сборках",
+                modes[NotificationRules.buildMode(a)], "сборки уведомления ошибки только",
+                () -> k.choose("Что присылать о сборках", modes, i -> { NotificationRules.setBuildMode(a, i); root(); })));
+        n.note("Во время тихих часов уведомления не показываются. Всё, что произошло, остаётся в ленте «Активность».");
+        sections.add(n);
         SettingsScreen.Section t = new SettingsScreen.Section("Вне приложения");
         t.add(SettingsScreen.Item.info(R.drawable.ic_android, "Плитка «Сборки»",
                 "Добавьте в шторку быстрых настроек", "плитка шторка сборки статус"));
         t.note("Потяните шторку вниз, нажмите карандаш и перетащите плитку GitHubble. Она показывает, идёт ли сборка или упала ли последняя.");
         sections.add(t);
         new SettingsScreen(a, a.content, a.settingsPalette()).renderPage(null, a.tileColors[6], sections);
+    }
+
+    private void pickQuietRange() {
+        final int start = NotificationRules.quietStart(a), end = NotificationRules.quietEnd(a);
+        new android.app.TimePickerDialog(a, (v1, h1, m1) -> {
+            final int from = h1 * 60 + m1;
+            new android.app.TimePickerDialog(a, (v2, h2, m2) -> {
+                NotificationRules.setQuietRange(a, from, h2 * 60 + m2);
+                root();
+            }, end / 60, end % 60, true).show();
+        }, start / 60, start % 60, true).show();
     }
 
     // ---------------------------------------------------------------- health
