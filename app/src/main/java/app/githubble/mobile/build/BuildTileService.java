@@ -16,6 +16,7 @@ public final class BuildTileService extends TileService {
         refresh();
     }
 
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
     @Override public void onClick() {
         super.onClick();
         Intent open = new Intent(this, MainActivity.class).setAction(BuildMonitor.OPEN_ACTION)
@@ -24,8 +25,15 @@ public final class BuildTileService extends TileService {
             startActivityAndCollapse(PendingIntent.getActivity(this, 0, open,
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         } else {
-            startActivityAndCollapse(open);
+            //noinspection deprecation
+            legacyCollapse(open);
         }
+    }
+
+    @SuppressWarnings({"deprecation", "StartActivityAndCollapseDeprecated"})
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
+    private void legacyCollapse(Intent open) {
+        startActivityAndCollapse(open);
     }
 
     private void refresh() {
