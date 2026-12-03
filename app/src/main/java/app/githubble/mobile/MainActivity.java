@@ -3446,16 +3446,6 @@ public class MainActivity extends Activity {
                             +relatedError.getMessage();
                 }
                 List<JSONObject> base=mergeActivityEvents(commits.events,related);
-                String accountsWarning="";
-                if(activityAllAccounts()){
-                    String active=accountStore.activeAccount()==null?"":accountStore.activeAccount().login;
-                    for(JSONObject event:base)event.put("account",active);
-                    app.githubble.mobile.activity.MultiAccountFeed.Result others=
-                            app.githubble.mobile.activity.MultiAccountFeed.loadOthers(accountStore,secureStore);
-                    base=mergeActivityEvents(base,others.events);
-                    if(!others.needLogin.isEmpty())accountsWarning+=". Нужен новый вход: "+android.text.TextUtils.join(", ",others.needLogin);
-                    if(!others.failed.isEmpty())accountsWarning+=". Не загрузились: "+android.text.TextUtils.join(", ",others.failed);
-                }
                 final List<JSONObject> loaded=base;
                 if(!account.equals(currentAccountId()))return;
                 JSONArray cache=new JSONArray();
@@ -3466,7 +3456,7 @@ public class MainActivity extends Activity {
                         .putInt(accountStateKey("activity_new_count",account),0).apply();
                 List<JSONObject> ranking=RepositoryActivityFeed.rank(
                         repositories.repositories,loaded,prefs,account);
-                String coverage=commits.coverageLabel()+accountsWarning;
+                String coverage=commits.coverageLabel();
                 if(!relatedWarning.isEmpty())coverage+=". "+relatedWarning;
                 if(!repositoryWarning.isEmpty())coverage+=". "+repositoryWarning;
                 if(repositories.repositories.length()==0)
@@ -3516,12 +3506,6 @@ public class MainActivity extends Activity {
                 else navigate(()->showRepository(repo));
             }
             @Override public void refresh(){showNotifications();}
-            @Override public int accountCount(){return accountStore==null?1:accountStore.count();}
-            @Override public boolean allAccounts(){return activityAllAccounts();}
-            @Override public void setAllAccounts(boolean on){
-                prefs.edit().putBoolean("activity_all_accounts",on).apply();
-                showNotifications();
-            }
             @Override public void openGitHubNotifications(){
                 navigate(MainActivity.this::showGitHubInbox);
             }
@@ -11669,7 +11653,6 @@ public class MainActivity extends Activity {
     private static String limit(String s,int n){return s.length()>n?s.substring(0,n)+"\n…":s;}
     void errorDialog(String title,String message){new SheetDialog.Builder(this).setTitle(title).setMessage(message==null?"Неизвестная ошибка":message).setPositiveButton("ОК",null).show();}
     /** Repositories of the active account from the local snapshot, or null. */
-    boolean activityAllAccounts(){return prefs.getBoolean("activity_all_accounts",false)&&accountStore!=null&&accountStore.count()>1;}
     JSONArray cachedRepositories(){
         try{
             repositoryStore.migrateLegacy(currentAccountId());
