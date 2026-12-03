@@ -107,6 +107,7 @@ public final class InboxNotifier {
 
     private static void post(Context context, List<InboxItem> fresh) {
         if (!canPost(context)) return;
+        if (app.githubble.mobile.build.NotificationRules.quietNow(context)) return;
         createChannel(context);
         NotificationManager nm = context.getSystemService(NotificationManager.class);
         if (nm == null) return;

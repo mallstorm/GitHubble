@@ -141,6 +141,7 @@ public final class BuildMonitor {
     }
     private static void notification(Context context,JSONObject run,boolean ready){
         if(!canNotify(context))return;
+        if(NotificationRules.suppressBuild(context,run,ready))return;
         createChannel(context);
         NotificationManager nm=context.getSystemService(NotificationManager.class);
         if(nm==null)return;
