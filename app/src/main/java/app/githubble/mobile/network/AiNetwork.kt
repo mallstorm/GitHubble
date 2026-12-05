@@ -2,6 +2,7 @@ package app.githubble.mobile.network
 
 import android.content.Context
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -17,12 +18,17 @@ object AiNetwork {
         DnsRouteStore.initialize(context)
     }
     @JvmStatic fun client(): OkHttpClient = OkHttpClient.Builder()
-        .dns(NetworkDnsPolicy.dns())
+        .dns(NetworkDnsPolicy.dns(publicOnly = true))
+        .addInterceptor { chain -> NetworkEndpointPolicy.requireRemoteOrigin(chain.request().url); chain.proceed(chain.request()) }
         .addInterceptor(NetworkDnsPolicy.feedbackInterceptor())
         .followRedirects(false).followSslRedirects(false)
         .connectTimeout(15,TimeUnit.SECONDS).readTimeout(90,TimeUnit.SECONDS)
         .build()
-    @JvmStatic fun open(url: String): HttpURLConnection = AiHttpConnection(URL(url))
+    @JvmStatic fun open(url: String): HttpURLConnection {
+        val parsed = url.toHttpUrlOrNull() ?: throw ApiFailure("Некорректный адрес API")
+        NetworkEndpointPolicy.requireRemoteOrigin(parsed)
+        return AiHttpConnection(URL(url))
+    }
     @JvmStatic fun settings(): String = JSONObject().put("mode",NetworkDnsPolicy.current().mode)
         .put("endpoint",NetworkDnsPolicy.current().endpoint).toString()
     @JvmStatic fun save(mode: String, endpoint: String) { NetworkDnsPolicy.save(mode,endpoint) }

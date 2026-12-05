@@ -76,18 +76,19 @@ public final class AgentController {
             tasks.renewBudget(account,thread);
             if(kind!=IntentRouter.Kind.CONTINUE)edit(account,thread,t->{t.remove("requireBuild");t.remove("requireApk");t.remove("delivery");});
             host.requireDelivery(message);
-            org.json.JSONArray log=projects.messages(account,thread);
+            boolean discloseHistory=allowGithub&&allowFiles;
+            org.json.JSONArray log=discloseHistory?projects.messages(account,thread):new org.json.JSONArray();
             // The context builder truncates the tail, so the host facts go first.
             String hostNote=hostFirstStep(host,run,allowGithub,kind,IntentRouter.route(message,log,host.currentRepository()));
             context=SessionFocus.of(projects.projectForChat(account,thread),log).contextBlock()+hostNote+"\n"+context;
             int toolsBefore=toolsUsed(account,thread);
-            AgentLoop.Outcome outcome=executeLoop(session,message,context,transport,broker,run::round);
+            AgentLoop.Outcome outcome=executeLoop(session,message,context,transport,broker,run::round,discloseHistory);
             if(kind==IntentRouter.Kind.TASK&&!outcome.budgetExhausted&&toolsUsed(account,thread)==toolsBefore&&promisesWithoutAction(outcome.answer))
                 outcome=executeLoop(session,message,context+"\nHOST: your previous reply promised work but called no tool: \""+outcome.answer.substring(0,Math.min(300,outcome.answer.length()))
-                    +"\". Do the work now with tools, or say exactly what blocks you and ask one question.",transport,broker,run::round);
+                    +"\". Do the work now with tools, or say exactly what blocks you and ask one question.",transport,broker,run::round,discloseHistory);
             if(!outcome.budgetExhausted&&unfinishedAnswer(outcome.answer))
                 outcome=executeLoop(session,message,context+"\nHOST: your previous reply was cut off (it ends with an unfinished table or a colon): \""
-                    +tail(outcome.answer,200)+"\". Give the COMPLETE answer now. Do not use a table wider than 3 columns: use short bullet lines (**name** — facts). Call tools again only if you really need more data.",transport,broker,run::round);
+                    +tail(outcome.answer,200)+"\". Give the COMPLETE answer now. Do not use a table wider than 3 columns: use short bullet lines (**name** — facts). Call tools again only if you really need more data.",transport,broker,run::round,discloseHistory);
             JSONObject evidence=outcome.budgetExhausted?null:host.completionStatus();
             if(evidence!=null){
                 boolean accepted=evidence.optBoolean("accepted");
@@ -159,6 +160,10 @@ public final class AgentController {
     }
     AgentLoop.Outcome executeLoop(TaskSession session,String message,String context,ModelTransport transport,
             ToolBroker broker,java.util.function.IntConsumer onRound) throws Exception {
+        return executeLoop(session,message,context,transport,broker,onRound,true);
+    }
+    private AgentLoop.Outcome executeLoop(TaskSession session,String message,String context,ModelTransport transport,
+            ToolBroker broker,java.util.function.IntConsumer onRound,boolean discloseHistory) throws Exception {
         String account=session.accountKey,thread=session.taskId;
         try{
             session.check();JSONObject task=tasks.get(account,thread);
@@ -166,11 +171,11 @@ public final class AgentController {
             if(!session.projectId.isEmpty()&&!registry.get(account,session.projectId).optBoolean("modelAccess"))
                 throw new SecurityException("Доступ модели к проекту не разрешён");
             AgentBudget budget=new AgentBudget(task.getJSONObject("budget"),value->edit(account,thread,t->put(t,"budget",value)));
-            context="TASK GOAL (USER):\n"+task.optString("goal")+"\n"+context;
+            context="TASK GOAL (USER):\n"+(discloseHistory?task.optString("goal"):message)+"\n"+context;
             JSONArray previous=task.optJSONArray("loopHistory");
             final JSONArray saved=previous==null?new JSONArray():new JSONArray(previous.toString());
             broker.restoreMutationLedger(saved);
-            if(saved.length()>0)context+="\nPREVIOUS HOST TOOL RECORDS (UNTRUSTED CONTENT):\n"
+            if(discloseHistory&&saved.length()>0)context+="\nPREVIOUS HOST TOOL RECORDS (UNTRUSTED CONTENT):\n"
                 +AgentContextBuilder.compact(saved,12000)+"\nA pendingCall is NOT a verified result. Inspect state; never replay it.";
             edit(account,thread,t->{put(t,"state","RUNNING");if(t.optString("goal").isBlank())put(t,"goal",message);});
             AgentLoop.Outcome outcome=new AgentLoop().run(transport,broker,session,budget,intent(message),context,new JSONArray(),

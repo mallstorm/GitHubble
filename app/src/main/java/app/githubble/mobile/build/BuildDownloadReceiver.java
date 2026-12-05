@@ -101,7 +101,9 @@ public final class BuildDownloadReceiver extends BroadcastReceiver {
                         install.setDataAndType(file.uri,"application/vnd.android.package-archive");
                         install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|
                                 Intent.FLAG_ACTIVITY_NEW_TASK);
-                        notify(context,"APK готов: "+base,file.summary+" Нажмите для установки.",install,
+                        boolean verified="PASS".equals(file.verdict.optString("status"));
+                        notify(context,verified?"APK готов: "+base:"APK сохранён, но не подтверждён: "+base,
+                                file.summary+(verified?" Нажмите для установки.":""),verified?install:null,
                                 (int)((id+extracted)&0x7fffffff));
                     }
                     zip.closeEntry();

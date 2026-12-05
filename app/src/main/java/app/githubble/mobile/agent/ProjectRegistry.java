@@ -19,7 +19,7 @@ public final class ProjectRegistry {
         synchronized (UnifiedAgentStore.LOCK) {
             JSONObject projects = store.read(account).optJSONObject("projects");
             JSONArray result = new JSONArray();
-            for (String id : UnifiedAgentStore.keys(projects)) result.put(projects.optJSONObject(id));
+            for (String id : UnifiedAgentStore.keys(projects)) result.put(reviewedAccess(projects.optJSONObject(id)));
             return result;
         }
     }
@@ -27,8 +27,15 @@ public final class ProjectRegistry {
         synchronized (UnifiedAgentStore.LOCK) {
             JSONObject project = store.read(account).optJSONObject("projects").optJSONObject(id);
             if (project == null) throw new IllegalArgumentException("Проект не найден");
-            return UnifiedAgentStore.copy(project);
+            return reviewedAccess(project);
         }
+    }
+    private static JSONObject reviewedAccess(JSONObject project) {
+        JSONObject copy=UnifiedAgentStore.copy(project);
+        try {
+            copy.put("modelAccess", copy.optInt("modelAccessVersion") == 2 && copy.optBoolean("modelAccess"));
+        } catch (org.json.JSONException bad) { throw new IllegalStateException(bad); }
+        return copy;
     }
     static JSONObject make(String account, String id, String name, String repo, String branch, String workspace) {
         if (name == null || name.isBlank()) name = repo == null || repo.isBlank() ? "Проект" : repo;
@@ -53,7 +60,7 @@ public final class ProjectRegistry {
         synchronized (UnifiedAgentStore.LOCK) {
             JSONObject state = store.read(account), project = state.optJSONObject("projects").optJSONObject(id);
             if (project == null) throw new IllegalArgumentException("Проект не найден");
-            try { project.put("modelAccess", allowed).put("updatedAt", System.currentTimeMillis()); }
+            try { project.put("modelAccess", allowed).put("modelAccessVersion", 2).put("updatedAt", System.currentTimeMillis()); }
             catch (org.json.JSONException bad) { throw new IllegalStateException(bad); }
             store.save(account, state);
         }
@@ -164,7 +171,10 @@ public final class ProjectRegistry {
                     // A second legacy conversation sharing a Workspace must not erase its GitHub binding.
                     if (!updatingCurrent && repo.isEmpty()) repo = selected.optString("repository");
                     // Consent is revoked if the repository identity changes.
-                    if (!repo.equalsIgnoreCase(selected.optString("repository"))) selected.put("modelAccess", false);
+                    if (!repo.equalsIgnoreCase(selected.optString("repository"))
+                            || !branch.equals(selected.optString("baseBranch"))
+                            || !workspace.equals(selected.optString("workspaceId")))
+                        selected.put("modelAccess", false);
                     selected.put("name", name.isEmpty() ? selected.optString("name") : name)
                         .put("repository", repo).put("baseBranch", branch).put("workspaceId", workspace)
                         .put("origin", repo.isEmpty() ? "LOCAL" : "GITHUB").put("updatedAt", System.currentTimeMillis());
@@ -179,7 +189,10 @@ public final class ProjectRegistry {
         synchronized (UnifiedAgentStore.LOCK) {
             JSONObject state = store.read(account), project = state.optJSONObject("projects").optJSONObject(id);
             if (project == null) throw new IllegalArgumentException("Проект не найден");
-            try { project.put("workspaceId", workspace).put("memoryScope", workspace).put("updatedAt", System.currentTimeMillis()); }
+            try {
+                if (!Objects.equals(workspace, project.optString("workspaceId"))) project.put("modelAccess", false);
+                project.put("workspaceId", workspace).put("memoryScope", workspace).put("updatedAt", System.currentTimeMillis());
+            }
             catch (org.json.JSONException bad) { throw new IllegalStateException(bad); }
             store.save(account, state);
         }

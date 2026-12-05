@@ -28,7 +28,7 @@ internal class AiHttpConnection(url: URL): HttpURLConnection(url) {
         if(connected)return
         val shared=AiNetwork.client().let { if(RussianTrust.isGigaChatHost(url.host))RussianTrust.forGigaChat(it) else it }
         val client=shared.newBuilder().connectTimeout(connectTimeout.toLong(),TimeUnit.MILLISECONDS)
-            .readTimeout(readTimeout.toLong(),TimeUnit.MILLISECONDS).followRedirects(instanceFollowRedirects).followSslRedirects(false).build()
+            .readTimeout(readTimeout.toLong(),TimeUnit.MILLISECONDS).followRedirects(false).followSslRedirects(false).build()
         val builder=Request.Builder().url(url)
         headers.forEach { (name,value)->builder.header(name,value) }
         val body=if(doOutput||method !in listOf("GET","HEAD"))output.toByteArray().toRequestBody(getRequestProperty("Content-Type")?.toMediaTypeOrNull()) else null

@@ -183,9 +183,7 @@ public final class AgentProjectStore {
       registry.bindTask(accountId, chat, "", "", "", "");
     String name = repository.contains("/") ? repository.substring(repository.indexOf('/') + 1) : repository;
     save(new Project(accountId, name, repository, branch, ""));
-    String id = projectId(accountId, chat);
-    if (!id.isEmpty()) registry.modelAccess(accountId, id, true);
-    return id;
+    return projectId(accountId, chat);
   }
 
   /** Multi-conversation repository (legacy messages are migrated once). */
