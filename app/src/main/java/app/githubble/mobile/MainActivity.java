@@ -2563,11 +2563,12 @@ public class MainActivity extends Activity {
             if(!OmniChatChatClient.supportsVision(selected)){toast("Эта модель не поддерживает фото");return;}
             pendingAgentImageUri=null;pendingAgentImageOwner="";pendingAgentImageThread="";
         }
+        // Resolve inventory follow-ups from the previous user turn before appending the new message.
+        final String repositoryQuery=repair==null&&imageUri==null?
+            app.githubble.mobile.agent.DirectAnswers.repositoryQuery(message,agentProjects.messages(expected,activeChat)):null;
         agentProjects.appendToConversation(expected, activeChat, "user", message);
-        // Answer repo inventory via the user's authenticated GitHub session.
-        // Do not ask a subscription model to guess the account or repository count.
-        if(repair==null && imageUri==null &&
-            app.githubble.mobile.agent.DirectAnswers.handles(message)){
+        // GitHub data for this direct answer stays in the app, not in the model prompt.
+        if(repositoryQuery!=null){
             if("guest".equals(expected)||!isSignedIn()){
                 agentProjects.appendToConversation(expected,activeChat,"system",
                     "Для списка репозиториев подключите GitHub в разделе «Аккаунт и доступ». "+
@@ -2582,7 +2583,7 @@ public class MainActivity extends Activity {
             directRun.round(1);String operation=directRun.begin("list_repositories",new JSONObject());agentRefreshIfCurrent(expected);
             java.util.concurrent.FutureTask<Void> future=new java.util.concurrent.FutureTask<>(()->{
                 try{
-                    String answer=app.githubble.mobile.agent.DirectAnswers.answer(aiGithub,expected,message);
+                    String answer=app.githubble.mobile.agent.DirectAnswers.answer(aiGithub,expected,repositoryQuery);
                     if(java.util.Objects.equals(aiRequestTickets.get(expected),directTicket)&&expected.equals(accountStore.activeCacheKey())
                         &&activeChat.equals(agentProjects.activeConversation(expected))){
                         directRun.result(operation,"succeeded","");agentProjects.appendToConversation(expected,activeChat,"agent",answer);directRun.finish("succeeded","Список получен из GitHub API");
