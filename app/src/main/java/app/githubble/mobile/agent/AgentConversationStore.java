@@ -428,6 +428,31 @@ public final class AgentConversationStore {
       String content,
       JSONArray operations,
       JSONArray attachments) {
+    appendRich(owner,id,role,content,operations,attachments,"");
+  }
+
+  public void appendPlainReply(String owner,String id,String body,String route) {
+    appendRich(owner,id,"agent",body,null,null,route);
+  }
+
+  /** Only explicitly unscoped chat turns under this API connection can be replayed. */
+  public JSONArray markPlainUserAndRead(String owner,String id,String body,String route) {
+    synchronized(STORE_LOCK){
+      JSONArray all=messages(owner,id);
+      JSONObject last=all.optJSONObject(all.length()-1);
+      if(last==null||!"user".equals(last.optString("role"))||!body.equals(last.optString("body")))
+        return PlainChatHistory.current(body);
+      try {
+        last.put("plainChatRoute",route);
+        if(!prefs.edit().putString(transcriptKey(owner,id),all.toString()).commit())
+          return PlainChatHistory.current(body);
+        return PlainChatHistory.scopedTurns(all,route);
+      } catch(Exception failure) { return PlainChatHistory.current(body); }
+    }
+  }
+
+  private void appendRich(String owner,String id,String role,String content,
+      JSONArray operations,JSONArray attachments,String route) {
     synchronized (STORE_LOCK) {
       ensure(owner);
       safeId(id);
@@ -465,6 +490,7 @@ public final class AgentConversationStore {
                 .put("role", role)
                 .put("body", body)
                 .put("at", System.currentTimeMillis())
+                .put("plainChatRoute", route)
                 .put(
                     "operations",
                     "system".equals(role) && operations != null

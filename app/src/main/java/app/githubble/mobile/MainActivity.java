@@ -2632,7 +2632,11 @@ public class MainActivity extends Activity {
                 &&agentSourceAllowed(expected,provider,"github");
             final boolean allowFiles=repair==null&&projectAccess&&agentSourceAllowed(expected,provider,"workspace");
             final String connection=agentSourceIdentity(expected,provider);
-            final JSONArray snapshot = allowGithub&&allowFiles?agentProjects.messages(expected,activeChat):
+            final boolean plainChat=repair==null&&imageUri==null&&!allowGithub&&!allowFiles&&selectedProjectId.isEmpty()
+                &&activeProject.repository.isEmpty()&&activeProject.workspaceId.isEmpty();
+            final String plainRoute=plainChat?app.githubble.mobile.agent.PlainChatHistory.route(connection):"";
+            final JSONArray snapshot=allowGithub&&allowFiles?agentProjects.messages(expected,activeChat):
+                plainChat?agentProjects.plainChatContext(expected,activeChat,message,plainRoute):
                 new JSONArray().put(routeArgs("role","user","body",message));
             aiCanceledRequests.remove(expected);
             final long ticket = aiTicketCounter.incrementAndGet();
@@ -2722,7 +2726,8 @@ public class MainActivity extends Activity {
                     }
                     if (java.util.Objects.equals(aiRequestTickets.get(expected), ticket)
                             && !aiCanceledRequests.contains(expected)){
-                        agentProjects.appendToConversation(expected, activeChat, "agent", response);
+                        if(plainChat)agentProjects.appendPlainChatReply(expected,activeChat,response,plainRoute);
+                        else agentProjects.appendToConversation(expected,activeChat,"agent",response);
                         if(run.active())run.finish("succeeded","Ответ получен · результат ожидает проверки");
                         if(allowGithub&&allowFiles)try{agentMemory.recordEpisode(expected,agentProjects.memoryScope(expected,activeChat),activeChat,message,response);}catch(Exception ignored){}
                         if(allowGithub&&allowFiles&&agentMemory.shouldLearn(expected,agentProjects.memoryScope(expected,activeChat),message)){

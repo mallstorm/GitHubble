@@ -8,7 +8,9 @@ class AiHttpConnectionTest {
         val server=MockWebServer();server.start()
         try {
             server.enqueue(MockResponse().setResponseCode(401).setBody("denied"))
-            val c=AiNetwork.open(server.url("/test").toString())
+            val mock=server.url("/test")
+            assertTrue(runCatching { AiNetwork.open(mock.toString()) }.isFailure)
+            val c=AiHttpConnection(mock.toUrl(),okhttp3.OkHttpClient())
             c.requestMethod="POST";c.doOutput=true;c.setRequestProperty("Authorization","Bearer fixture")
             c.setRequestProperty("Content-Type","application/json");c.outputStream.use { it.write("{}".toByteArray()) }
             assertEquals(401,c.responseCode);assertEquals("denied",c.errorStream.bufferedReader().readText())

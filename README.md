@@ -320,4 +320,4 @@ Production-signed Release APK создаётся только в `main` и то�
 
 ---
 
-**Текущий эталон исходников: GitHubble `1.0.0-rc4.2.113`, versionCode `159`.**
+**Текущий эталон исходников: GitHubble `1.0.0-rc4.2.113`, versionCode `160`.**

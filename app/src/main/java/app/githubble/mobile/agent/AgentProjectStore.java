@@ -331,6 +331,14 @@ public final class AgentProjectStore {
     conversations.append(accountId, id, role, body);
   }
 
+  public synchronized JSONArray plainChatContext(String owner,String thread,String body,String route){
+    return conversations.markPlainUserAndRead(owner,thread,body,route);
+  }
+
+  public synchronized void appendPlainChatReply(String owner,String thread,String body,String route){
+    conversations.appendPlainReply(owner,thread,body,route);
+  }
+
   public synchronized void appendOperations(
       String account, String thread, String body, JSONArray operations) {
     conversations.appendEvent(account, thread, "system", body, operations);
