@@ -55,7 +55,7 @@ public class AgentLoopTest {
             .put(new JSONObject().put("name","write").put("args",new JSONObject().put("path","a")))
             .put(new JSONObject().put("name","write").put("args",new JSONObject().put("path","b"))),null,0,0);
         try{new AgentLoop().run(model,first,session,UnifiedAgentTestSupport.budget(3),"task","",new JSONArray(),
-            history->saved.set(new JSONArray(history.toString())),i->{});fail();}
+            saved::set,i->{});fail();}
         catch(InterruptedException stopped){}
         JSONObject record=saved.get().getJSONObject(0);
         assertEquals("a",record.getJSONArray("results").getJSONObject(0).getJSONObject("args").getString("path"));
