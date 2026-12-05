@@ -41,4 +41,51 @@ public class AgentLoopTest {
         ModelTransport model=(prompt,schema,history)->new ModelTransport.Turn("",new JSONArray().put(new JSONObject().put("name","read_file").put("args",new JSONObject().put("path","a"))),null,0,0);
         new AgentLoop().run(model,b,s,UnifiedAgentTestSupport.budget(3),"inspect","",new JSONArray(),h->{},i->{});
     }
+    @Test public void checkpointKeepsCompletedToolWhenNextWriteIsInterrupted() throws Exception {
+        TaskSession session=new TaskSession("a","p","t",()->{});
+        java.util.concurrent.atomic.AtomicReference<JSONArray> saved=new java.util.concurrent.atomic.AtomicReference<>();
+        ToolBroker.Definition write=new ToolBroker.Definition("write","write",UnifiedAgentTestSupport.schema(),
+            ToolBroker.Operation.WRITE,ToolBroker.Permission.GITHUB_WRITE,false,true);
+        ToolBroker first=new ToolBroker(session,d->true,(d,a)->true,(name,args)->{
+            if(args.getString("path").equals("b"))throw new InterruptedException("app stopped");
+            return "{\"sha\":\"confirmed\"}";
+        },UnifiedAgentTestSupport.journal());
+        first.register(write);
+        ModelTransport model=(prompt,schema,history)->new ModelTransport.Turn("",new JSONArray()
+            .put(new JSONObject().put("name","write").put("args",new JSONObject().put("path","a")))
+            .put(new JSONObject().put("name","write").put("args",new JSONObject().put("path","b"))),null,0,0);
+        try{new AgentLoop().run(model,first,session,UnifiedAgentTestSupport.budget(3),"task","",new JSONArray(),
+            saved::set,i->{});fail();}
+        catch(InterruptedException stopped){}
+        JSONObject record=saved.get().getJSONObject(0);
+        assertEquals("a",record.getJSONArray("results").getJSONObject(0).getJSONObject("args").getString("path"));
+        assertEquals("b",record.getJSONObject("pendingCall").getJSONObject("args").getString("path"));
+        ToolBroker restarted=new ToolBroker(session,d->true,(d,a)->true,(n,a)->{fail("unexpected replay");return "";},UnifiedAgentTestSupport.journal());
+        restarted.register(write);restarted.restoreMutationLedger(saved.get());
+        for(String path:new String[]{"a","b","modified-request"}){
+            try{restarted.execute("write",new JSONObject().put("path",path));fail();}
+            catch(ToolDenied protectedFromReplay){}
+        }
+        restarted.register(new ToolBroker.Definition("equivalent_write","alias",UnifiedAgentTestSupport.schema(),
+            ToolBroker.Operation.WRITE,ToolBroker.Permission.GITHUB_WRITE,false,true));
+        try{restarted.execute("equivalent_write",new JSONObject().put("path","b"));fail();}
+        catch(ToolDenied protectedFromAlias){}
+    }
+
+    @Test public void compactsOnceOnlyAfterProviderRejectsContextLength() throws Exception {
+        TaskSession s=new TaskSession("a","p","t",()->{});
+        ToolBroker broker=new ToolBroker(s,d->true,(d,a)->true,(n,a)->{fail();return "";},UnifiedAgentTestSupport.journal());
+        JSONArray history=new JSONArray();
+        for(int i=0;i<8;i++)history.put(new JSONObject().put("results",new JSONArray()
+            .put(new JSONObject().put("data","record ".repeat(2000)))));
+        java.util.concurrent.atomic.AtomicInteger calls=new java.util.concurrent.atomic.AtomicInteger();
+        ModelTransport model=(prompt,tools,prior)->{
+            if(calls.getAndIncrement()==0)throw new app.githubble.mobile.network.ApiFailure("context length exceeded",400);
+            assertTrue(prior.toString().length()<history.toString().length());
+            assertTrue(prompt.contains("original goal"));
+            return new ModelTransport.Turn("done",null,null,0,0);
+        };
+        assertEquals("done",new AgentLoop().run(model,broker,s,UnifiedAgentTestSupport.budget(3),"original goal","",history,h->{},i->{}).answer);
+        assertEquals(2,calls.get());
+    }
 }

@@ -35,11 +35,12 @@ class NativeProviderRuntime(context:Context,private val store:OmniChatConnection
             val template=NativeProviderCatalog.profile(p)
             val c=store.configuration(owner,p)
             base=c.optString("base_url",template.base);protocol=NativeProviderCatalog.wireForModel(p,model,c.optString("protocol",template.protocol));scope=c.optString("auth_scope")
+            check(NetworkEndpointPolicy.acceptsConfiguration(base,protocol)) { "Задайте адрес удалённого HTTPS API" }
             if(key=="__local_no_auth__")key=""
             if(NativeProviderCatalog.isCustom(p))type="custom"
         }
         return ProviderEntity(id=1,name=store.displayName(p),baseUrl=base,encryptedApiKey="",model=model,protocol=protocol,
-            systemPrompt=instructions,providerType=type,authScope=scope,allowLocalHttp=base.startsWith("http://")) to key
+            systemPrompt=instructions,providerType=type,authScope=scope) to key
     }
     @JvmOverloads fun complete(p:String,model:String,raw:String,owner:String,history:JSONArray,instructions:String,mime:String?=null,image:ByteArray?=null,onText:java.util.function.Consumer<String>?=null):String{
         var inputTokens=0L;var outputTokens=0L;var reported=false

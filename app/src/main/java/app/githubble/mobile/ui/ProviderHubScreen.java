@@ -64,8 +64,8 @@ public final class ProviderHubScreen {
     }
 
     private static final String SENTINEL = "__local_no_auth__";
-    private static final String[] PROTOCOL_IDS = {"openai-chat", "openai-responses", "anthropic", "gemini", "ollama"};
-    private static final String[] PROTOCOL_NAMES = {"OpenAI Chat", "OpenAI Responses", "Anthropic", "Gemini", "Ollama"};
+    private static final String[] PROTOCOL_IDS = {"openai-chat", "openai-responses", "anthropic", "gemini"};
+    private static final String[] PROTOCOL_NAMES = {"OpenAI Chat", "OpenAI Responses", "Anthropic", "Gemini"};
     private static final String[] POPULAR = {"openai", "anthropic", "gemini", "openrouter", "deepseek", "groq", "xai",
             "mistral", "nvidia", "together", "cerebras", "polza", "vsegpt"};
     private final Activity activity;
@@ -158,7 +158,7 @@ public final class ProviderHubScreen {
 
         // ---- 3. own endpoints (custom services and own subscription proxy)
         content.addView(sectionHeader("Свои endpoint", "Создать свой", 2));
-        if (own.isEmpty()) content.addView(hint("Перепродавец ключей, свой прокси подписок, локальный сервер: любой адрес с протоколом OpenAI, Anthropic, Gemini или Ollama."),
+        if (own.isEmpty()) content.addView(hint("Перепродавец ключей, свой прокси подписок: любой адрес с протоколом OpenAI, Anthropic, Gemini или Ollama."),
                 params(-1, -2, 0, 0, 0, 10));
         for (String provider : own) content.addView(serviceCard(provider), params(-1, -2, 0, 0, 0, 10));
 
@@ -459,7 +459,6 @@ public final class ProviderHubScreen {
         if ("Gateway".equals(category)) return "Шлюзы и агрегаторы";
         if ("Inference".equals(category)) return "Платформы инференса";
         if ("Cloud".equals(category)) return "Облачные платформы";
-        if ("Local".equals(category)) return "Локальные серверы";
         return "Другие сервисы";
     }
 
@@ -477,7 +476,7 @@ public final class ProviderHubScreen {
         LinearLayout list = column();
         content.addView(search, params(-1, 48, 0, 0, 0, 8));
         content.addView(list, params(-1, -2, 0, 0, 0, 0));
-        final String[] order = {"Direct", "Gateway", "Inference", "Cloud", "Local", ""};
+        final String[] order = {"Direct", "Gateway", "Inference", "Cloud", ""};
         Runnable fill = () -> {
             list.removeAllViews();
             String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
@@ -495,7 +494,7 @@ public final class ProviderHubScreen {
                 for (String id : all.keySet()) {
                     String category = categories.containsKey(id) ? categories.get(id) : "";
                     boolean known = "Direct".equals(category) || "Gateway".equals(category) || "Inference".equals(category)
-                            || "Cloud".equals(category) || "Local".equals(category);
+                            || "Cloud".equals(category);
                     if (!(group.isEmpty() ? !known : group.equals(category))) continue;
                     if (query.isEmpty() && Arrays.asList(POPULAR).contains(id)) continue;
                     if (!query.isEmpty() && !(all.get(id) + " " + id).toLowerCase(Locale.ROOT).contains(query)) continue;
@@ -519,7 +518,7 @@ public final class ProviderHubScreen {
     private void addCustomTab() {
         LinearLayout custom = card(palette.dark ? 0.14f : 0.07f);
         custom.addView(label("Свой сервис с API-ключом", 16, palette.text, true));
-        custom.addView(label("Перепродавец ключей (Keydealer, Claudy), свой шлюз, локальный сервер. Укажите домен и ключ — endpoint и протокол найдутся сами.", 12,
+        custom.addView(label("Перепродавец ключей (Keydealer, Claudy), свой шлюз. Укажите домен и ключ — endpoint и протокол найдутся сами.", 12,
                 palette.muted, false), params(-1, -2, 0, 4, 0, 0));
         custom.addView(button("＋  Создать сервис", true, v -> customServiceSheet()), params(-1, 48, 0, 10, 0, 0));
         content.addView(custom, params(-1, -2, 0, 0, 0, 10));
@@ -683,7 +682,7 @@ public final class ProviderHubScreen {
         body.addView(endpoint.view, params(-1, -2, 0, 0, 0, 12));
         LinearLayout keylessRow = new LinearLayout(activity);
         keylessRow.setGravity(Gravity.CENTER_VERTICAL);
-        keylessRow.addView(label("Без ключа (локальный или открытый сервер)", 13, palette.text, false), params(0, -2, 1, 0, 0, 0, 0));
+        keylessRow.addView(label("Без ключа (публичный HTTPS API)", 13, palette.text, false), params(0, -2, 1, 0, 0, 0, 0));
         keylessRow.addView(toggle(false, on -> keyless[0] = on), params(-2, 48, 0, 0, 0, 0, 0));
         body.addView(keylessRow, params(-1, -2, 0, 0, 0, 14));
         final Dialog[] dialog = {null};
@@ -794,7 +793,7 @@ public final class ProviderHubScreen {
             String typed = url.getText().toString();
             if (typed.trim().isEmpty()) throw new IllegalArgumentException("Укажите адрес API или нажмите «Найти endpoint»");
             String clean = EndpointProbe.normalize(typed);
-            if (clean.isEmpty()) throw new IllegalArgumentException("Нужен HTTPS-адрес без параметров и пароля (HTTP — только для localhost)");
+            if (clean.isEmpty()) throw new IllegalArgumentException("Нужен HTTPS-адрес без параметров и пароля");
             return clean;
         }
 

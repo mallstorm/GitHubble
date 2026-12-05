@@ -1,6 +1,7 @@
 package app.githubble.mobile.network
 
 import okhttp3.Call
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -13,7 +14,7 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 
 /** Keeps Java transports on their existing URLConnection API while DNS, TLS/SNI and proxying use OkHttp. */
-internal class AiHttpConnection(url: URL): HttpURLConnection(url) {
+internal class AiHttpConnection(url: URL, private val transport: OkHttpClient? = null): HttpURLConnection(url) {
     private val headers=linkedMapOf<String,String>()
     private val output=ByteArrayOutputStream()
     private var response: Response?=null
@@ -26,9 +27,9 @@ internal class AiHttpConnection(url: URL): HttpURLConnection(url) {
     override fun getOutputStream(): OutputStream { check(!connected);return output }
     override fun connect() {
         if(connected)return
-        val shared=AiNetwork.client().let { if(RussianTrust.isGigaChatHost(url.host))RussianTrust.forGigaChat(it) else it }
+        val shared=transport ?: AiNetwork.client().let { if(RussianTrust.isGigaChatHost(url.host))RussianTrust.forGigaChat(it) else it }
         val client=shared.newBuilder().connectTimeout(connectTimeout.toLong(),TimeUnit.MILLISECONDS)
-            .readTimeout(readTimeout.toLong(),TimeUnit.MILLISECONDS).followRedirects(instanceFollowRedirects).followSslRedirects(false).build()
+            .readTimeout(readTimeout.toLong(),TimeUnit.MILLISECONDS).followRedirects(false).followSslRedirects(false).build()
         val builder=Request.Builder().url(url)
         headers.forEach { (name,value)->builder.header(name,value) }
         val body=if(doOutput||method !in listOf("GET","HEAD"))output.toByteArray().toRequestBody(getRequestProperty("Content-Type")?.toMediaTypeOrNull()) else null

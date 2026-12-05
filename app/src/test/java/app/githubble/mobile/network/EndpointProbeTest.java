@@ -23,7 +23,7 @@ public class EndpointProbeTest {
         assertEquals("https://keydealer.ru", EndpointProbe.normalize("keydealer.ru"));
         assertEquals("https://x.com/v1", EndpointProbe.normalize(" https://X.com/v1/chat/completions/ "));
         assertEquals("https://x.com/api/v1", EndpointProbe.normalize("https://x.com/api/v1/models"));
-        assertEquals("http://localhost:11434", EndpointProbe.normalize("localhost:11434"));
+        assertEquals("", EndpointProbe.normalize("localhost:11434"));
         assertEquals("", EndpointProbe.normalize("http://example.com/v1"));
         assertEquals("", EndpointProbe.normalize("https://x.com/v1?key=1"));
         assertEquals("", EndpointProbe.normalize("https://user:pw@x.com"));
@@ -41,6 +41,8 @@ public class EndpointProbeTest {
     }
 
     @Test public void knownServiceUsesItsDirectoryWhenNothingTyped() {
+        assertTrue(EndpointProbe.candidates("openai", "http://localhost:11434").isEmpty());
+        assertTrue(EndpointDirectory.candidates("ollama").isEmpty());
         List<EndpointDirectory.Candidate> list = EndpointProbe.candidates("openai", "");
         assertEquals("https://api.openai.com/v1", list.get(0).base);
         assertTrue(EndpointProbe.candidates("azure", "").isEmpty());
@@ -107,7 +109,6 @@ public class EndpointProbeTest {
         assertEquals(1, EndpointProbe.modelIds(ANTHROPIC_LIST, "anthropic").size());
         List<String> gemini = EndpointProbe.modelIds("{\"models\":[{\"name\":\"models/gemini-2.5-pro\"}]}", "gemini");
         assertEquals("gemini-2.5-pro", gemini.get(0));
-        assertEquals(1, EndpointProbe.modelIds("{\"models\":[{\"name\":\"llama3\"}]}", "ollama").size());
         assertNull(EndpointProbe.modelIds("{\"data\":{}}", "openai-chat"));
     }
 
@@ -117,7 +118,6 @@ public class EndpointProbeTest {
         Map<String, String> anthropic = EndpointProbe.headers(new EndpointDirectory.Candidate("https://x/v1", "anthropic"), "k");
         assertEquals("k", anthropic.get("x-api-key"));
         assertFalse(anthropic.containsKey("Authorization"));
-        assertTrue(EndpointProbe.headers(new EndpointDirectory.Candidate("http://127.0.0.1:11434", "ollama"), "").get("Accept") != null);
         assertFalse(EndpointProbe.headers(new EndpointDirectory.Candidate("https://x/v1", "openai-chat"), "").containsKey("Authorization"));
     }
 

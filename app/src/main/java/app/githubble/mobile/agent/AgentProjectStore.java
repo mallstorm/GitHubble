@@ -183,9 +183,7 @@ public final class AgentProjectStore {
       registry.bindTask(accountId, chat, "", "", "", "");
     String name = repository.contains("/") ? repository.substring(repository.indexOf('/') + 1) : repository;
     save(new Project(accountId, name, repository, branch, ""));
-    String id = projectId(accountId, chat);
-    if (!id.isEmpty()) registry.modelAccess(accountId, id, true);
-    return id;
+    return projectId(accountId, chat);
   }
 
   /** Multi-conversation repository (legacy messages are migrated once). */
@@ -331,6 +329,14 @@ public final class AgentProjectStore {
   public synchronized void appendToConversation(
       String accountId, String id, String role, String body) {
     conversations.append(accountId, id, role, body);
+  }
+
+  public synchronized JSONArray plainChatContext(String owner,String thread,String body,String route){
+    return conversations.markPlainUserAndRead(owner,thread,body,route);
+  }
+
+  public synchronized void appendPlainChatReply(String owner,String thread,String body,String route){
+    conversations.appendPlainReply(owner,thread,body,route);
   }
 
   public synchronized void appendOperations(

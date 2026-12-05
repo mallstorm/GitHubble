@@ -2,7 +2,6 @@ package app.githubble.mobile.privacy;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.provider.Settings;
 import app.githubble.mobile.backup.PortableSettingsManager;
 import app.githubble.mobile.auth.GitHubAccountStore;
 import app.githubble.mobile.cache.EntityCache;
@@ -51,7 +50,6 @@ public final class UserDataManager {
             root.put("translation_cache_count", translationCache.count());
             root.put("offline_queue", queueSummary());
             root.put("tracking_statistics", trackingDatabase.statistics());
-            root.put("device_scoped_id", Settings.Secure.getString(context.getContentResolver(), Settings.Secure.ANDROID_ID));
         } catch (Exception ignored) { }
         return root;
     }

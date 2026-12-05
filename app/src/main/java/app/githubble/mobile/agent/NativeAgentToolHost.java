@@ -929,12 +929,50 @@ public final class NativeAgentToolHost implements ProjectRuntime.ToolHost {
             public JSONObject read(){JSONObject s=projects.tasks.get(account,thread).optJSONObject("ci");return s==null?new JSONObject():s;}
             public void save(JSONObject s){projects.tasks.update(account,thread,t->AgentController.put(t,"ci",s));}
         },(id,logs)->github.ciDiagnostics(account,repository,id,logs),id->approve("Передать CI-журнал модели",repository+" · run #"+id+"\nОграниченный фрагмент журнала после удаления известных секретов будет отправлен выбранному внешнему AI-провайдеру.",true,true),
-            id->approve("Запуск сборки",repository+" · "+branch+" · workflow #"+id,true,false),this::taskGuard,System::currentTimeMillis,repository,branch,pinnedSha());
+            id->approve("Запуск сборки",repository+" · "+branch+" · workflow #"+id,true,true),this::taskGuard,System::currentTimeMillis,repository,branch,pinnedSha());
     }
     public void requireDelivery(String message){
         if(planning)return;String m=message.toLowerCase(java.util.Locale.ROOT);
-        boolean apk=m.matches("(?s).*(\\bapk\\b|апк).*"),build=apk||m.matches("(?s).*(/build|собери|собрать|сборк|\\bbuild\\b).*" );
+        boolean apk=m.matches("(?s).*(\\bapk\\b|апк).*"),build=apk||m.matches("(?s).*(/build|собери|собрать|сборк|компил|билд|\\bbuild\\b).*" );
         if(build)projects.tasks.update(account,thread,t->{AgentController.put(t,"requireBuild",true);if(apk)AgentController.put(t,"requireApk",true);});
+    }
+    /** Host polling is bounded, read-first, and stops when the owning chat or app is gone. */
+    JSONObject awaitDeliveryMilestone()throws Exception{
+        check();
+        if(!githubEnabled||repository.isEmpty())return null;
+        JSONObject task=projects.tasks.get(account,thread), saved=task.optJSONObject("ci");
+        if(!task.optBoolean("requireBuild")||saved==null)return null;
+        long runId=saved.optLong("runId");
+        boolean dispatchPending=java.util.Arrays.asList("UNKNOWN","DISPATCH_PENDING").contains(saved.optString("state"));
+        if(runId<=0&&!dispatchPending)return null;
+        if(!pinnedSha().equals(saved.optString("sha"))||!branch.equals(saved.optString("branch")))return null;
+        long deadline=android.os.SystemClock.elapsedRealtime()+180_000L;
+        projects.tasks.update(account,thread,t->AgentController.put(t,"state","BUILDING"));
+        CiToolset ci=ci();
+        JSONObject observed;
+        if(run!=null)run.note("Сверяю состояние сборки GitHub для сохранённого коммита");
+        do {
+            check();
+            try {
+                // In UNKNOWN/DISPATCH_PENDING CiToolset.build does GET reconciliation only.
+                observed=runId>0?ci.await(runId):ci.reconcileDispatch();
+            } catch(java.io.IOException unavailable) {return null;}
+            if(observed.has("run_id"))runId=observed.optLong("run_id");
+            if("completed".equals(observed.optString("status")))break;
+            if(android.os.SystemClock.elapsedRealtime()>=deadline)return null;
+            Thread.sleep(4500);
+        }while(true);
+        boolean success="success".equals(observed.optString("conclusion"));
+        if(success){
+            if(!task.optBoolean("requireApk")||task.optLong("artifactId")>0)return null;
+            return new JSONObject().put("actionable",true).put("key",runId+":apk").put("run_id",runId)
+                .put("status","success").put("next","Locate APK artifacts of this run and verify the download.");
+        }
+        JSONObject failure=ci.failure(runId,false);
+        JSONObject decision=failure.optJSONObject("decision");
+        boolean fix=decision!=null&&"FIX_SOURCE".equals(decision.optString("action"));
+        return new JSONObject().put("actionable",fix).put("key",runId+":fix").put("run_id",runId)
+            .put("failure_class",failure.optString("failure_class")).put("decision",decision);
     }
     private String awaitBuild(JSONObject a)throws Exception {
         long deadline=System.currentTimeMillis()+Math.min(45,Math.max(0,a.optInt("timeout_s",30)))*1000L;

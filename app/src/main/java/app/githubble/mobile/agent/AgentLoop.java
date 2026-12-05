@@ -22,7 +22,20 @@ public final class AgentLoop {
                 checkpoint.save(history);
                 budget.round((base.length()+compact.length()+schemas.toString().length()+2)/3);
                 onRound.accept(budget.rounds());
-                ModelTransport.Turn turn=model.complete(base,schemas,history);
+                ModelTransport.Turn turn;
+                try {
+                    turn=model.complete(base,schemas,history);
+                }catch(app.githubble.mobile.network.ApiFailure error){
+                    // An explicit context-size rejection has run no tool; retry once, not on
+                    // a quota, auth or ambiguous transport failure. Keep the entire task and schemas.
+                    if(!contextTooLarge(error)||history.length()==0)throw error;
+                    JSONArray reduced=new JSONArray(AgentContextBuilder.compactNative(history,12000));
+                    if(reduced.toString().length()>=history.toString().length())throw error;
+                    session.check();
+                    budget.round((base.length()+reduced.toString().length()+schemas.toString().length()+2)/3);
+                    onRound.accept(budget.rounds());
+                    turn=model.complete(base,schemas,reduced);
+                }
                 budget.output(turn.inputTokens,Math.max(turn.outputTokens,(turn.answer.length()+turn.calls.toString().length()+2)/3));
                 session.check();
                 if (turn.calls.length()==0) {
@@ -48,7 +61,11 @@ public final class AgentLoop {
                     if (args==null) throw new IllegalArgumentException("Аргументы инструмента должны быть объектом");
                     JSONObject item=new JSONObject().put("id",call.optString("id","call_"+i)).put("name",name).put("args",args);
                     // Save the dispatch intent before executing. An interrupted mutation must be reconciled manually.
-                    checkpoint.save(new JSONArray(history.toString()).put(new JSONObject().put("pendingCall",item)));
+                    checkpoint.save(new JSONArray(history.toString()).put(new JSONObject()
+                        .put("nativeResponse",turn.nativeResponse)
+                        .put("results",new JSONArray(results.toString()))
+                        .put("partialBatch",true)
+                        .put("pendingCall",item)));
                     try {
                         String data=broker.execute(name,args);
                         item.put("data",data == null ? "" : data.length()>18000 ? data.substring(0,18000)+" [truncated]" : data);
@@ -56,6 +73,10 @@ public final class AgentLoop {
                         item.put("error",AgentLogRedactor.redact(denied.getMessage())).put("instruction",
                             "This tool is not available right now. Choose another way to reach the goal, or explain to the user what is missing; do not stop silently.");
                     } catch (java.util.concurrent.CancellationException | InterruptedException | SecurityException stop) { throw stop;
+                    } catch (app.githubble.mobile.network.GitHubApiClient.MutationOutcomeUnknownException unknown) {
+                        broker.markOutcomeUnknown(name);
+                        item.put("error",AgentLogRedactor.redact(unknown.getMessage())).put("outcomeUnknown",true)
+                            .put("instruction","GitHub did not confirm the mutation. Check actual state only; do not resend.");
                     } catch (Exception failed) {
                         item.put("error",AgentLogRedactor.redact(failed.getMessage())).put("instruction",
                             "Do not repeat a mutation. Inspect actual state before proposing recovery.");
@@ -73,4 +94,12 @@ public final class AgentLoop {
             return new Outcome(exhausted.getMessage()+". Задача сохранена. Нажмите «Продолжить» или напишите «продолжай». Лимит запуска меняется в Настройки → Лимиты агента.",true);
         }
     }
+    private static boolean contextTooLarge(app.githubble.mobile.network.ApiFailure error) {
+        int status=error.getStatusCode();
+        if(status!=400&&status!=413&&status!=422)return false;
+        String m=String.valueOf(error.getMessage()).toLowerCase(java.util.Locale.ROOT);
+        return m.contains("context length")||m.contains("context_length_exceeded")||
+            m.contains("context window")||m.contains("input is too long")||m.contains("prompt is too long");
+    }
+
 }

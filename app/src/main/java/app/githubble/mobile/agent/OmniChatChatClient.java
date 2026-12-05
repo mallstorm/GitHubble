@@ -247,7 +247,7 @@ public final class OmniChatChatClient {
     }
 
     public static boolean supportsVision(String provider){
-        return app.githubble.mobile.network.NativeSubscriptionRuntime.supports(provider)||java.util.Arrays.asList("openai","gemini","openrouter","anthropic","xai","groq","mistral","together","nvidia","ollama","custom","proxy-external").contains(provider)||OmniChatConnectionStore.isCustom(provider);
+        return app.githubble.mobile.network.NativeSubscriptionRuntime.supports(provider)||java.util.Arrays.asList("openai","gemini","openrouter","anthropic","xai","groq","mistral","together","nvidia","custom","proxy-external").contains(provider)||OmniChatConnectionStore.isCustom(provider);
     }
 
     public String completeWithImage(String provider,String model,String credential,
