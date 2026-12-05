@@ -56,6 +56,7 @@ import app.githubble.mobile.ui.AgentChatScreen;
 import app.githubble.mobile.ui.GitAgentUi;
 import app.githubble.mobile.ui.ModelPickerSheet;
 import app.githubble.mobile.ui.ProviderHubScreen;
+import app.githubble.mobile.agent.BackgroundCiClient;
 import app.githubble.mobile.agent.AgentProjectStore;
 import app.githubble.mobile.agent.GitHubAgentBridge;
 import app.githubble.mobile.agent.AgentBuildArtifactController;
@@ -2360,6 +2361,84 @@ public class MainActivity extends Activity {
         dialog[0]=ui.present(body,true);
     }
 
+    /** This sends only a user-confirmed CI pin to the selected host, never account credentials or model context. */
+    private void agentBackgroundCi(String owner) {
+        if(!owner.equals(accountStore.activeCacheKey()))return;
+        final String thread=agentProjects.activeConversation(owner);
+        final Runnable guard=()->{
+            if(isFinishing()||isDestroyed()||!owner.equals(accountStore.activeCacheKey())||
+                !thread.equals(agentProjects.activeConversation(owner)))throw new SecurityException();
+        };
+        final JSONObject pin;
+        try {
+            JSONObject task=agentProjects.tasks.get(owner,thread);
+            pin=BackgroundCiClient.pin(thread,task.getJSONObject("ci"));
+            if(!pin.getString("repository").equalsIgnoreCase(agentProjects.projectForChat(owner,thread).repository))
+                throw new SecurityException();
+        } catch(Exception e) {toast("Сначала откройте задачу с привязанным репозиторием и известным запуском Actions.");return;}
+        final String key=agentDraftKey(owner,pin.optString("task_id"))+"_background_ci";
+        final String savedEndpoint=prefs.getString(key+"_host","");
+        final EditText endpoint=new EditText(this), secret=new EditText(this);
+        endpoint.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        endpoint.setSingleLine(true);endpoint.setHint("https://runner.example.org");endpoint.setText(savedEndpoint);
+        secret.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        secret.setSingleLine(true);secret.setHint("Отдельный ключ исполнителя");
+        final String encrypted=prefs.getString(key+"_secret","");
+        if(!encrypted.isEmpty())secret.setHint("Ключ сохранён для этого запуска");
+        LinearLayout form=new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(18),0,dp(18),0);
+        form.addView(text("Только наблюдение за Actions. Не отправляет код, историю чата или ключ GitHub. Используйте свой HTTPS-сервер.",14,false));
+        form.addView(endpoint);form.addView(secret);
+        final java.util.function.Consumer<String> action=method->{
+            try {
+                guard.run();
+                final String host=BackgroundCiClient.origin(endpoint.getText().toString());
+                String entered=secret.getText().toString().trim();
+                final String token=entered.isEmpty()&&!encrypted.isEmpty()&&host.equals(savedEndpoint)
+                    ?new app.githubble.mobile.security.KeyVault().decrypt(encrypted):entered;
+                if(!token.matches("[A-Za-z0-9_-]{43,128}")){toast("Введите отдельный ключ этого исполнителя");return;}
+                final String seal=new app.githubble.mobile.security.KeyVault().encrypt(token);
+                Runnable request=()->io.execute(()->{
+                    try {
+                        guard.run();
+                        JSONObject result=BackgroundCiClient.request(host,token,pin,method);
+                        runOnUiThread(()->{
+                            try{guard.run();}catch(SecurityException stale){return;}
+                            if("DELETE".equals(method))prefs.edit().remove(key+"_host").remove(key+"_secret").apply();
+                            else prefs.edit().putString(key+"_host",host).putString(key+"_secret",seal).apply();
+                            new SheetDialog.Builder(this).setTitle("Фоновый CI")
+                                .setMessage(BackgroundCiClient.status(result)+"\n\nЗапуск #"+pin.optLong("run_id"))
+                                .setPositiveButton("Открыть Actions",(d,w)->{
+                                    try{guard.run();startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+pin.optString("repository")+"/actions/runs/"+pin.optLong("run_id"))));}
+                                    catch(Exception stale){return;}
+                                }).setNegativeButton("Закрыть",null).show();
+                        });
+                    } catch(Exception failure) {
+                        runOnUiThread(()->{
+                            try{
+                                guard.run();
+                                String msg=failure.getMessage();
+                                toast(msg!=null&&msg.matches("Исполнитель ответил HTTP [0-9]{3}")?msg:"Не удалось связаться с исполнителем или подтвердить запуск");
+                            }catch(SecurityException stale){return;}
+                        });
+                    }
+                });
+                if("POST".equals(method)) {
+                    new SheetDialog.Builder(this).setTitle("Передать запуск на сервер?")
+                        .setMessage(host+"\n"+pin.optString("repository")+" · "+pin.optString("branch")
+                            +"\n"+pin.optString("sha")+" · запуск #"+pin.optLong("run_id")
+                            +"\nПередаются эти данные и идентификатор задачи. Новый запуск не создаётся.")
+                        .setPositiveButton("Передать",(d,w)->request.run()).setNegativeButton("Отмена",null).show();
+                } else request.run();
+            } catch(Exception invalid){toast("Проверьте HTTPS-адрес и ключ исполнителя");}
+        };
+        SheetDialog.Builder dialog=new SheetDialog.Builder(this).setTitle("Фоновый CI · запуск #"+pin.optLong("run_id")).setView(form)
+            .setPositiveButton(savedEndpoint.isEmpty()?"Передать":"Проверить",(d,w)->action.accept(savedEndpoint.isEmpty()?"POST":"GET"))
+            .setNegativeButton("Закрыть",null);
+        if(!savedEndpoint.isEmpty())dialog.setNeutralButton("Остановить",(d,w)->action.accept("DELETE"));
+        dialog.show();
+    }
+
     private void agentShowChatTools(String owner) {
         if (!owner.equals(accountStore.activeCacheKey())) return;
         AgentProjectStore.Project project = agentProjects.project(owner);
@@ -2374,7 +2453,8 @@ public class MainActivity extends Activity {
                         "▶  GitHub Actions",
                         "↓  APK / артефакты",
                         "⚑  Диагностика CI → исправление",
-                        "≋  Изменения задачи: diff и откат"
+                        "≋  Изменения задачи: diff и откат",
+                        "◷  Фоновый CI на своём сервере"
                 }, (d, index) -> {
                     switch (index) {
                         case 0: agentPickTextAttachment(owner); break;
@@ -2401,6 +2481,7 @@ public class MainActivity extends Activity {
                         case 7: agentShowBuildArtifacts(owner); break;
                         case 8: agentDiagnoseBuild(owner); break;
                         case 9: agentTaskChanges(owner,agentProjects.activeConversation(owner),false);break;
+                        case 10: agentBackgroundCi(owner);break;
                     }
                 }).setNegativeButton("Закрыть", null).show();
     }
