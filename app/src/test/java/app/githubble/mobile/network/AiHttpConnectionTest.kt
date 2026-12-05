@@ -13,7 +13,7 @@ class AiHttpConnectionTest {
             val c=AiHttpConnection(mock.toUrl(),okhttp3.OkHttpClient())
             c.requestMethod="POST";c.doOutput=true;c.setRequestProperty("Authorization","Bearer fixture")
             c.setRequestProperty("Content-Type","application/json");c.outputStream.use { it.write("{}".toByteArray()) }
-            assertEquals(401,c.responseCode);assertEquals("denied",c.errorStream.bufferedReader().readText())
+            assertEquals(401,c.responseCode);assertEquals("denied",requireNotNull(c.errorStream).bufferedReader().readText())
             val request=server.takeRequest();assertEquals("Bearer fixture",request.getHeader("Authorization"));assertEquals("{}",request.body.readUtf8());c.disconnect()
         } finally {server.shutdown()}
     }
