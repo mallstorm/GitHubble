@@ -933,7 +933,7 @@ public final class NativeAgentToolHost implements ProjectRuntime.ToolHost {
     }
     public void requireDelivery(String message){
         if(planning)return;String m=message.toLowerCase(java.util.Locale.ROOT);
-        boolean apk=m.matches("(?s).*(\\bapk\\b|апк).*"),build=apk||m.matches("(?s).*(/build|собери|собрать|сборк|\\bbuild\\b).*" );
+        boolean apk=m.matches("(?s).*(\\bapk\\b|апк).*"),build=apk||m.matches("(?s).*(/build|собери|собрать|сборк|компил|билд|\\bbuild\\b).*" );
         if(build)projects.tasks.update(account,thread,t->{AgentController.put(t,"requireBuild",true);if(apk)AgentController.put(t,"requireApk",true);});
     }
     /** Host polling is bounded, read-first, and stops when the owning chat or app is gone. */

@@ -80,7 +80,8 @@ public final class AgentController {
             }
             // Every user message starts a fresh budget window; "continue" keeps the unfinished delivery requirements.
             tasks.renewBudget(account,thread);
-            if(kind!=IntentRouter.Kind.CONTINUE)edit(account,thread,t->{t.remove("requireBuild");t.remove("requireApk");t.remove("delivery");});
+            if(!resuming&&kind==IntentRouter.Kind.TASK&&"DONE".equals(starting.optString("state")))
+                edit(account,thread,t->{t.remove("requireBuild");t.remove("requireApk");t.remove("delivery");put(t,"goal",message);});
             host.requireDelivery(message);
             boolean discloseHistory=allowGithub&&allowFiles&&!resuming;
             final String scope=AgentResumeCheckpoint.scope(connection,session.projectId,allowGithub,allowFiles);

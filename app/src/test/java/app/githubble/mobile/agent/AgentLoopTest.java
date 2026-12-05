@@ -66,6 +66,10 @@ public class AgentLoopTest {
             try{restarted.execute("write",new JSONObject().put("path",path));fail();}
             catch(ToolDenied protectedFromReplay){}
         }
+        restarted.register(new ToolBroker.Definition("equivalent_write","alias",UnifiedAgentTestSupport.schema(),
+            ToolBroker.Operation.WRITE,ToolBroker.Permission.GITHUB_WRITE,false,true));
+        try{restarted.execute("equivalent_write",new JSONObject().put("path","b"));fail();}
+        catch(ToolDenied protectedFromAlias){}
     }
 
     @Test public void compactsOnceOnlyAfterProviderRejectsContextLength() throws Exception {
