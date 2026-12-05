@@ -179,24 +179,24 @@ public class MainActivity extends Activity {
                 agentProjects.switchConversation(owner,thread);
                 navigate(this::showAgentChat);
                 if("resume".equals(op)){
-                    try{agentProjects.tasks.authorizeContinuation(owner,thread);}catch(RuntimeException noBudget){/* tasks without a journal simply restart */}
                     agentResumeLatest(owner,thread);
                 }
             }catch(Exception e){toast(e.getMessage()==null?"Не удалось открыть задачу":e.getMessage());}
         });
         return agentFeatures;
     }
-    /** Continues a task from its latest recorded run; without a journal it restarts from the task title. */
+    /** The task ID is already selected. Never translate Resume into a new broad model request. */
     private void agentResumeLatest(String owner,String thread){
-        if(agentChatBusy(owner,thread)){toast("Дождитесь завершения текущей задачи");return;}
-        JSONArray messages=agentProjects.messages(owner,thread);
-        for(int i=messages.length()-1;i>=0;i--){
-            JSONObject entry=messages.optJSONObject(i),run=entry==null?null:entry.optJSONObject("run");
-            if(run!=null){agentSend(owner,app.githubble.mobile.agent.ResumePrompt.build(run),true);return;}
-        }
-        String title="задача";
-        try{title=agentProjects.tasks.get(owner,thread).optString("title","задача");}catch(RuntimeException ignored){}
-        agentSend(owner,"Продолжи задачу «"+title+"». Сначала сверь фактическое состояние в GitHub и в проекте, ничего не повторяй вслепую, затем доделай оставшееся.",true);
+        if(!owner.equals(accountStore.activeCacheKey())||!thread.equals(agentProjects.activeConversation(owner)))return;
+        if(agentChatBusy(owner,thread)){toast("Дождитесь завершения текущего запуска");return;}
+        try{
+            JSONObject task=agentProjects.tasks.get(owner,thread);
+            if("DONE".equals(task.optString("state"))){toast("Результат задачи уже подтверждён");return;}
+            if(task.optString("goal").isBlank()&&task.optJSONArray("loopHistory")==null){
+                toast("У задачи ещё нет сохранённого шага. Сначала опишите, что нужно сделать.");return;
+            }
+        }catch(RuntimeException invalid){toast("Не найдена сохранённая задача");return;}
+        agentSend(owner,"Продолжить",true);
     }
     private String agentContext(String owner,AgentProjectStore.Project project,String thread,String query,
             boolean github,boolean files){
@@ -837,7 +837,7 @@ public class MainActivity extends Activity {
         app.githubble.mobile.agent.AgentRun active=app.githubble.mobile.agent.AgentRunRegistry.current(owner);
         return aiRequestsInFlight.contains(owner)&&(active==null||active.conversation.equals(thread));
     }
-    /** Restarts an interrupted task with its recorded context; refused while another run is active. */
+    /** Resume the durable task, not the text of an old run card. */
     private void agentResumeTask(String owner,String thread,String runId){
         if(!owner.equals(accountStore.activeCacheKey())||!thread.equals(agentProjects.activeConversation(owner)))return;
         if(agentChatBusy(owner,thread)){toast("Дождитесь завершения текущей задачи");return;}
@@ -845,7 +845,7 @@ public class MainActivity extends Activity {
         for(int i=messages.length()-1;i>=0;i--){
             JSONObject entry=messages.optJSONObject(i);JSONObject run=entry==null?null:entry.optJSONObject("run");
             if(run!=null&&runId.equals(run.optString("id"))){
-                agentSend(owner,app.githubble.mobile.agent.ResumePrompt.build(run),true);return;
+                agentResumeLatest(owner,thread);return;
             }
         }
         toast("Запись задачи не найдена");
@@ -2632,6 +2632,15 @@ public class MainActivity extends Activity {
                 &&agentSourceAllowed(expected,provider,"github");
             final boolean allowFiles=repair==null&&projectAccess&&agentSourceAllowed(expected,provider,"workspace");
             final String connection=agentSourceIdentity(expected,provider);
+            if(repair==null&&app.githubble.mobile.agent.IntentRouter.classify(message)==app.githubble.mobile.agent.IntentRouter.Kind.CONTINUE
+               &&!allowGithub&&!allowFiles&&(!selectedProjectId.isEmpty()||!activeProject.repository.isEmpty()||!activeProject.workspaceId.isEmpty())){
+                aiRequestsInFlight.remove(expected);
+                new SheetDialog.Builder(this).setTitle("Для продолжения нужен доступ")
+                    .setMessage("Сохранённая задача не потеряна. Проверьте доступ ИИ к этому проекту и к выбранному подключению.")
+                    .setPositiveButton("Настройки",(dialog,which)->navigate(this::showSettingsGitAgentWorkspace))
+                    .setNegativeButton("Закрыть",null).show();
+                return;
+            }
             final boolean plainChat=repair==null&&imageUri==null&&!allowGithub&&!allowFiles&&selectedProjectId.isEmpty()
                 &&activeProject.repository.isEmpty()&&activeProject.workspaceId.isEmpty();
             final String plainRoute=plainChat?app.githubble.mobile.agent.PlainChatHistory.route(connection):"";
@@ -2699,7 +2708,7 @@ public class MainActivity extends Activity {
                         };
                         app.githubble.mobile.agent.ModelTransport transport=aiChatClient.agentTransport(expected,provider,model,credential,completion,usage->aiUsage.record(expected,provider,model,usage));
                         app.githubble.mobile.agent.AgentLoop.Outcome outcome=agentController.execute(expected,activeChat,message,context,transport,tools,
-                            allowGithub,allowFiles,scopeGuard,run);
+                            allowGithub,allowFiles,connection,scopeGuard,run);
                         response=outcome.answer;
                         if(outcome.budgetExhausted)response+="\n\n[Продолжить](githubble-action://continue)";
                         if(prefs.getBoolean("ai_subagent_"+expected,false)&&response!=null&&!response.trim().isEmpty()

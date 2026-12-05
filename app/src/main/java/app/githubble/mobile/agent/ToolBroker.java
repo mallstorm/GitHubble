@@ -35,6 +35,7 @@ public final class ToolBroker {
     private final Executor executor;
     private final Journal journal;
     private final java.util.Set<String> attemptedWrites=new java.util.HashSet<>();
+    private final java.util.Set<String> unresolvedWrites=new java.util.HashSet<>();
     private static String canonical(Object value) {
         if(value instanceof JSONObject){java.util.TreeMap<String,String> sorted=new java.util.TreeMap<>();
             JSONObject object=(JSONObject)value;for(String key:UnifiedAgentStore.keys(object))sorted.put(key,canonical(object.opt(key)));return sorted.toString();}
@@ -54,7 +55,14 @@ public final class ToolBroker {
     public void restoreMutationLedger(JSONArray history) {
         for(int i=0;i<history.length();i++){
             JSONObject record=history.optJSONObject(i);if(record==null)continue;
-            JSONObject pending=record.optJSONObject("pendingCall");if(pending!=null)rememberWrite(pending);
+            JSONObject pending=record.optJSONObject("pendingCall");
+            if(pending!=null){
+                rememberWrite(pending);
+                Definition uncertain=catalog.get(pending.optString("name"));
+                if(uncertain!=null&&uncertain.operation==Operation.WRITE&&
+                        !uncertain.name.equals("build")&&!uncertain.name.equals("reconcile_publication"))
+                    unresolvedWrites.add(uncertain.name);
+            }
             JSONArray results=record.optJSONArray("results");
             if(results!=null)for(int j=0;j<results.length();j++){
                 JSONObject item=results.optJSONObject(j);if(item!=null)rememberWrite(item);
@@ -85,6 +93,9 @@ public final class ToolBroker {
             if (tool.operation == Operation.WRITE) {
                 Object lock = WRITE_LOCKS.computeIfAbsent(session.accountKey+":"+session.projectId, key -> new Object());
                 synchronized (lock) {
+                    if(unresolvedWrites.contains(name))
+                        throw new ToolDenied("Предыдущий вызов "+name+" прервался с неизвестным результатом. "+
+                            "Сначала проверьте фактическое состояние. Повтор из этой задачи заблокирован.");
                     String key=name+":"+canonical(args);
                     // build owns a durable dispatch ledger; repeated calls perform read-only reconciliation.
                     if(!name.equals("build")&&!attemptedWrites.add(key))throw new ToolDenied("Повтор изменения заблокирован; сначала проверьте фактическое состояние");
