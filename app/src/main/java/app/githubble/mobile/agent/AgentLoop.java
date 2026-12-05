@@ -73,6 +73,10 @@ public final class AgentLoop {
                         item.put("error",AgentLogRedactor.redact(denied.getMessage())).put("instruction",
                             "This tool is not available right now. Choose another way to reach the goal, or explain to the user what is missing; do not stop silently.");
                     } catch (java.util.concurrent.CancellationException | InterruptedException | SecurityException stop) { throw stop;
+                    } catch (app.githubble.mobile.network.GitHubApiClient.MutationOutcomeUnknownException unknown) {
+                        broker.markOutcomeUnknown(name);
+                        item.put("error",AgentLogRedactor.redact(unknown.getMessage())).put("outcomeUnknown",true)
+                            .put("instruction","GitHub did not confirm the mutation. Check actual state only; do not resend.");
                     } catch (Exception failed) {
                         item.put("error",AgentLogRedactor.redact(failed.getMessage())).put("instruction",
                             "Do not repeat a mutation. Inspect actual state before proposing recovery.");

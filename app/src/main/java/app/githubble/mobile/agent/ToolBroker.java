@@ -63,16 +63,22 @@ public final class ToolBroker {
             JSONObject pending=record.optJSONObject("pendingCall");
             if(pending!=null){
                 rememberWrite(pending);
-                Definition uncertain=catalog.get(pending.optString("name"));
-                if(uncertain!=null&&uncertain.operation==Operation.WRITE&&!independentRecovery(uncertain.name)){
-                    unresolvedWrites.add(uncertain.name);
-                    if(uncertain.permission==Permission.GITHUB_WRITE)unresolvedRemoteWrite=true;
-                }
+                markOutcomeUnknown(pending.optString("name"));
             }
             JSONArray results=record.optJSONArray("results");
             if(results!=null)for(int j=0;j<results.length();j++){
-                JSONObject item=results.optJSONObject(j);if(item!=null)rememberWrite(item);
+                JSONObject item=results.optJSONObject(j);if(item!=null){
+                    rememberWrite(item);
+                    if(item.optBoolean("outcomeUnknown"))markOutcomeUnknown(item.optString("name"));
+                }
             }
+        }
+    }
+    void markOutcomeUnknown(String toolName) {
+        Definition uncertain=catalog.get(toolName);
+        if(uncertain!=null&&uncertain.operation==Operation.WRITE&&!independentRecovery(uncertain.name)){
+            unresolvedWrites.add(uncertain.name);
+            if(uncertain.permission==Permission.GITHUB_WRITE)unresolvedRemoteWrite=true;
         }
     }
     private void rememberWrite(JSONObject call) {

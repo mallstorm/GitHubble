@@ -51,4 +51,20 @@ public class ToolBrokerTest {
         s.rebind("p");
         assertEquals("ok",b.execute("read_file",new JSONObject().put("path","x")));
     }
+    @Test public void persistedUnknownRemoteResultBlocksAliasButNotReads()throws Exception{
+        TaskSession session=new TaskSession("a","p","t",()->{});
+        ToolBroker broker=new ToolBroker(session,d->true,(d,a)->true,(name,args)->{
+            assertEquals("read_file",name);return "checked";
+        },UnifiedAgentTestSupport.journal());
+        ToolBroker.Definition direct=new ToolBroker.Definition("mutate","",UnifiedAgentTestSupport.schema(),
+            ToolBroker.Operation.WRITE,ToolBroker.Permission.GITHUB_WRITE,false,true);
+        ToolBroker.Definition alias=new ToolBroker.Definition("alias","",UnifiedAgentTestSupport.schema(),
+            ToolBroker.Operation.WRITE,ToolBroker.Permission.GITHUB_WRITE,false,true);
+        broker.register(direct);broker.register(alias);broker.register(UnifiedAgentTestSupport.read());
+        JSONObject args=new JSONObject().put("path","a");
+        broker.restoreMutationLedger(new JSONArray().put(new JSONObject().put("results",new JSONArray().put(
+            new JSONObject().put("name","mutate").put("args",args).put("outcomeUnknown",true)))));
+        try{broker.execute("alias",args);fail();}catch(ToolDenied blocked){}
+        assertEquals("checked",broker.execute("read_file",args));
+    }
 }

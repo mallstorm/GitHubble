@@ -50,7 +50,7 @@ final class AgentResumeCheckpoint {
                     total++;
                     if(!scoped||selected.length()>=24)continue;
                     JSONObject record=new JSONObject().put("tool",safe(result.optString("name"),100))
-                        .put("state",result.has("error")?"ERROR":"RETURNED");
+                        .put("state",result.optBoolean("outcomeUnknown")?"UNKNOWN":result.has("error")?"ERROR":"RETURNED");
                     if(result.has("error"))record.put("error",safe(result.optString("error"),320));
                     String data=result.optString("data");
                     try{
