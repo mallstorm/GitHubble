@@ -53,10 +53,10 @@ public final class AiNetworkFetcher implements EndpointProbe.Fetcher {
             URI base = URI.create(from);
             URI target = base.resolve(location);
             if (target.getHost() == null || !target.getHost().equalsIgnoreCase(base.getHost())) return null;
-            if (target.getRawQuery() != null) return null;
-            boolean secure = "https".equalsIgnoreCase(target.getScheme());
-            boolean sameScheme = base.getScheme().equalsIgnoreCase(target.getScheme());
-            if (!secure && !sameScheme) return null;
+            int fromPort = base.getPort() < 0 ? 443 : base.getPort();
+            int toPort = target.getPort() < 0 ? 443 : target.getPort();
+            if (fromPort != toPort || !NetworkEndpointPolicy.isRemoteAddress(from) ||
+                    !NetworkEndpointPolicy.isRemoteAddress(target.toString())) return null;
             return target.toString();
         } catch (IllegalArgumentException invalid) {
             return null;

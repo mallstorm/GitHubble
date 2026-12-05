@@ -15,7 +15,7 @@ import java.util.Map;
 public final class EndpointDirectory {
     private EndpointDirectory() {}
 
-    public static final String CHAT = "openai-chat", ANTHROPIC = "anthropic", GEMINI = "gemini", OLLAMA = "ollama";
+    public static final String CHAT = "openai-chat", ANTHROPIC = "anthropic", GEMINI = "gemini";
 
     public static final class Candidate {
         public final String base, protocol;
@@ -112,30 +112,6 @@ public final class EndpointDirectory {
         put("vsegpt", "https://api.vsegpt.ru/v1");
         put("bedrock", "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1");
 
-        // ---- local servers (default ports)
-        put("ollama", "http://127.0.0.1:11434|ollama", "http://127.0.0.1:11434/v1");
-        put("lmstudio", "http://127.0.0.1:1234/v1");
-        put("vllm", "http://127.0.0.1:8000/v1");
-        put("localai", "http://127.0.0.1:8080/v1");
-        put("litellm", "http://127.0.0.1:4000/v1");
-        put("oneapi", "http://127.0.0.1:3000/v1");
-        put("newapi", "http://127.0.0.1:3000/v1");
-        put("openwebui", "http://127.0.0.1:3000/api");
-        put("llamacpp", "http://127.0.0.1:8080/v1");
-        put("sglang", "http://127.0.0.1:30000/v1");
-        put("aphrodite", "http://127.0.0.1:2242/v1");
-        put("xinference", "http://127.0.0.1:9997/v1");
-        put("tgi", "http://127.0.0.1:8080/v1");
-        put("jan", "http://127.0.0.1:1337/v1");
-        put("msty", "http://127.0.0.1:10000/v1");
-        put("koboldcpp", "http://127.0.0.1:5001/v1");
-        put("tabbyapi", "http://127.0.0.1:5000/v1");
-        put("textgenwebui", "http://127.0.0.1:5000/v1");
-        put("openllm", "http://127.0.0.1:3000/v1");
-        put("ray-serve", "http://127.0.0.1:8000/v1");
-        put("triton-openai", "http://127.0.0.1:9000/v1");
-        put("proxy-external", "http://127.0.0.1:8787/v1");
-
         // ---- personal addresses: only a hint, the user supplies the real one
         hint("azure", "https://<ресурс>.openai.azure.com/openai/v1");
         hint("databricks", "https://<workspace>.cloud.databricks.com/serving-endpoints");
@@ -148,6 +124,7 @@ public final class EndpointDirectory {
         hint("akasha", "https://<ваш-хост>/v1");
         hint("anyscale-compatible", "https://<ваш-хост>/v1");
         hint("cloudflare", "Account ID вместо адреса");
+        hint("proxy-external", "https://<ваш-хост>/v1");
         hint("custom", "https://api.example.com/v1");
     }
 

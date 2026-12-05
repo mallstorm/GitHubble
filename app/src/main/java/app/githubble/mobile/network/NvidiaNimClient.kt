@@ -37,7 +37,7 @@ class NvidiaNimClient(
         val base = baseUrl.trim().trimEnd('/')
         val url = "$base/models".toHttpUrlOrNull()
             ?: throw ApiFailure("Некорректный NVIDIA NIM endpoint")
-        NetworkEndpointPolicy.requireApiUrl(url, allowLocalHttp = true)
+        NetworkEndpointPolicy.requireApiUrl(url)
 
         val request = Request.Builder()
             .url(url)
@@ -92,7 +92,7 @@ class NvidiaNimClient(
         require(key.isNotBlank()) { "Введите NVIDIA API key" }
         val url = (baseUrl.trim().trimEnd('/') + "/chat/completions").toHttpUrlOrNull()
             ?: throw ApiFailure("Некорректный NVIDIA NIM inference endpoint")
-        NetworkEndpointPolicy.requireApiUrl(url, allowLocalHttp = true)
+        NetworkEndpointPolicy.requireApiUrl(url)
 
         val body = JSONObject()
             .put("model", model)

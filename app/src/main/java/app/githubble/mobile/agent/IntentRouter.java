@@ -37,7 +37,7 @@ public final class IntentRouter {
         "ci", "cd", "tcp", "udp", "input", "output", "yes", "no", "and", "or", "http", "https", "java", "kotlin", "android",
         "values", "layout", "drawable", "mipmap", "androidtest", "debug", "release", "github", "workflows", "etc", "usr", "var", "tmp"));
     private static final Pattern FILE_TAIL = Pattern.compile("(?i).*\\.(java|kt|kts|xml|md|json|yml|yaml|gradle|png|jpg|svg|txt|js|ts|py|html|css|sh|toml|properties|apk|zip|so|cpp|c|h)$");
-    private static final Pattern CONTINUE = Pattern.compile("(?iu)^\\s*(?:продолж\\p{L}*|дальше|давай\\s+дальше|continue|go\\s+on|resume|ещё|еще)[\\s.!]*$");
+    private static final Pattern CONTINUE = Pattern.compile("(?iu)^\\s*(?:/resume|продолж\\p{L}*(?:\\s+(?:(?:эту|текущую|ту\\s+же|последнюю|предыдущую)\\s+)?задачу)?|дальше|давай\\s+дальше|continue|go\\s+on|resume|ещё|еще)[\\s.!]*$");
     private static final Pattern PICK_VERB = Pattern.compile("(?iu).*(?:возьм|берём|берем|бери|закреп|привяж|/repo|выбира|выбер|работа(?:ем|ть)\\s+с|давай\\s+(?:этот|эту|его|тот|ту|перв|втор|трет)|откро|открой|перейд|переключ|используем|займ[её]мся|займись|начн[её]м|погнали|\\btake\\b|\\bpick\\b|\\buse\\b|\\bopen\\b|switch\\s+to|let'?s\\s+(?:take|use|work)).*");
     private static final Pattern TASK_VERB = Pattern.compile("(?iu).*(?:исправ|измен|добав|созда|собер|собра|реализ|напиш|удали|переимен|перепиш|рефактор|почин|внедр|обнов|залей|запушь|запуш|\\bfix\\b|\\badd\\b|\\bimplement\\b|\\bbuild\\b|\\bcreate\\b|\\brefactor\\b|\\bpush\\b|\\bwrite\\b|\\bdelete\\b|\\brename\\b).*");
     private static final Pattern DEMONSTRATIVE = Pattern.compile("(?iu).*(?:\\bэтот\\b|\\bэту\\b|\\bэто\\b|\\bтот\\b|\\bту\\b|\\bего\\b|репозитор|проект|\\bthis\\b|\\bthat\\b|\\bit\\b).*");
