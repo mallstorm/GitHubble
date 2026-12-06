@@ -75,19 +75,21 @@ object DnsRegistryManager {
         "https://raw.githubusercontent.com/mallstorm/OmniChat-DNS-Registry/main/dns-registry.json"
     private const val KEY_REMOTE_CACHE = "remote_cache"
     private const val KEY_REMOTE_UPDATED = "remote_updated"
+    private const val KEY_REMOTE_CACHE_URL = "remote_cache_url"
     private const val KEY_LOCAL = "local_profiles"
     private const val MAX_REMOTE_BYTES = 512 * 1024
     private const val DEFAULT_REFRESH_MS = 6 * 60 * 60 * 1000L
 
     @Volatile private var appContext: Context? = null
     @Volatile private var localCache: List<DnsProfile> = emptyList()
-    @Volatile private var remoteCache: List<DnsProfile> = emptyList()
+    private data class RemoteData(val url: String = "", val profiles: List<DnsProfile> = emptyList(), val updated: Long = 0L)
+    @Volatile private var remoteCache = RemoteData()
     @Volatile private var lastError: String? = null
     private val health = ConcurrentHashMap<String, DnsProfileHealth>()
 
     private val registryClient by lazy {
         OkHttpClient.Builder()
-            .dns(Dns.SYSTEM)
+            .dns { host -> NetworkDnsPolicy.requirePublicDiagnosticAddresses(Dns.SYSTEM.lookup(host)) }
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .callTimeout(15, TimeUnit.SECONDS)
@@ -100,23 +102,25 @@ object DnsRegistryManager {
         appContext = context.applicationContext
         val prefs = prefs()
         localCache = decodeLocal(prefs.getString(KEY_LOCAL, "[]").orEmpty())
-        remoteCache = parseRemote(prefs.getString(KEY_REMOTE_CACHE, "").orEmpty())
+        remoteCache = RemoteData(
+            prefs.getString(KEY_REMOTE_CACHE_URL, configuredUrl()).orEmpty(),
+            parseRemote(prefs.getString(KEY_REMOTE_CACHE, "").orEmpty()),
+            prefs.getLong(KEY_REMOTE_UPDATED, 0L)
+        )
+    }
+
+    private fun configuredUrl(): String = prefsOrNull()?.getString(KEY_REMOTE_URL, DEFAULT_REMOTE_URL)
+        ?: DEFAULT_REMOTE_URL
+
+    private fun activeRemote(url: String = configuredUrl()): RemoteData {
+        val cached = remoteCache
+        return if (url.isNotBlank() && url == cached.url) cached else RemoteData()
     }
 
     fun snapshot(): DnsRegistrySnapshot {
-        val prefs = prefsOrNull()
-        val remoteUrl = when {
-            prefs == null -> DEFAULT_REMOTE_URL
-            prefs.contains(KEY_REMOTE_URL) -> prefs.getString(KEY_REMOTE_URL, "").orEmpty()
-            else -> DEFAULT_REMOTE_URL
-        }
-        return DnsRegistrySnapshot(
-            remoteUrl = remoteUrl,
-            localProfiles = localCache,
-            remoteProfiles = remoteCache,
-            lastUpdatedAt = prefs?.getLong(KEY_REMOTE_UPDATED, 0L) ?: 0L,
-            lastError = lastError
-        )
+        val url = configuredUrl()
+        val cached = activeRemote(url)
+        return DnsRegistrySnapshot(url, localCache, cached.profiles, cached.updated, lastError)
     }
 
     @Synchronized
@@ -124,6 +128,7 @@ object DnsRegistryManager {
         val normalized = normalizeRegistryUrl(value)
         prefs().edit().putString(KEY_REMOTE_URL, normalized).apply()
         lastError = null
+        NetworkDnsPolicy.clearCache()
         return snapshot()
     }
 
@@ -136,22 +141,35 @@ object DnsRegistryManager {
         capabilitiesText: String = "",
         priority: Int = 50
     ): DnsProfile {
+        return upsertLocalProfile("",name,mode,endpoint,domainsText,capabilitiesText,priority)
+    }
+
+    @Synchronized
+    fun upsertLocalProfile(
+        id: String, name: String, mode: String, endpoint: String,
+        domainsText: String, capabilitiesText: String, priority: Int = 50
+    ): DnsProfile {
+        val existing = if (id.isBlank()) null else
+            (localCache.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Профиль не найден"))
+        require(existing != null || localCache.size < 50) { "Можно сохранить не более 50 локальных профилей" }
         val normalized = NetworkDnsPolicy.normalize(mode, endpoint)
         require(normalized.mode != NetworkDnsPolicy.MODE_SYSTEM && normalized.mode != NetworkDnsPolicy.MODE_SMART) {
             "Локальный профиль должен использовать DoH или DoT"
         }
         val profile = DnsProfile(
-            id = "local:" + System.currentTimeMillis().toString(36),
-            name = name.trim().ifBlank { "Мой DNS" },
+            id = existing?.id ?: ("local:" + java.util.UUID.randomUUID()),
+            name = name.trim().take(100).ifBlank { "Мой DNS" },
             mode = normalized.mode,
             endpoint = normalized.endpoint,
             domains = parseDomains(domainsText),
             capabilities = parseCapabilities(capabilitiesText),
-            priority = priority.coerceIn(0, 10_000),
-            enabled = true,
+            priority = existing?.priority ?: priority.coerceIn(0, 10_000),
+            enabled = existing?.enabled ?: true,
             source = "local"
         )
-        localCache = (localCache + profile).takeLast(50)
+        localCache = if (existing == null) localCache + profile
+            else localCache.map { if (it.id == id) profile else it }
+        if (existing != null) health.remove(id)
         persistLocal()
         NetworkDnsPolicy.clearCache()
         return profile
@@ -172,10 +190,10 @@ object DnsRegistryManager {
     }
 
     fun profileById(id: String): DnsProfile? =
-        (localCache + remoteCache).firstOrNull { it.id == id }
+        (localCache + activeRemote().profiles).firstOrNull { it.id == id }
 
     fun profilesForService(service: String): List<DnsProfile> =
-        (localCache + remoteCache)
+        (localCache + activeRemote().profiles)
             .filter { it.enabled }
             .filter {
                 service == AiServiceResolver.GENERAL ||
@@ -206,11 +224,16 @@ object DnsRegistryManager {
 
     @Synchronized
     fun refreshRemoteRegistry(): DnsRegistrySnapshot {
-        val url = snapshot().remoteUrl
-        if (url.isBlank()) {
-            lastError = "URL удалённого реестра не задан"
-            return snapshot()
-        }
+        val url = configuredUrl()
+        if (url.isBlank()) return snapshot()
+        return updateRemoteRegistry(url)
+    }
+
+    /** Only replace the configured source and its cache after a complete successful response. */
+    @Synchronized
+    fun updateRemoteRegistry(value: String): DnsRegistrySnapshot {
+        val url = normalizeRegistryUrl(value)
+        if (url.isBlank()) return setRemoteRegistryUrl("")
         return try {
             val request = Request.Builder()
                 .url(url)
@@ -220,15 +243,17 @@ object DnsRegistryManager {
                 .build()
             registryClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) error("Registry HTTP " + response.code)
-                val body = response.body?.bytes() ?: error("Пустой ответ реестра")
-                if (body.size > MAX_REMOTE_BYTES) error("Реестр больше 512 KiB")
-                val text = body.toString(Charsets.UTF_8)
+                val body = response.body ?: error("Пустой ответ реестра")
+                if (body.contentLength() > MAX_REMOTE_BYTES) error("Реестр больше 512 KiB")
+                val stream = body.source()
+                stream.request(MAX_REMOTE_BYTES.toLong() + 1L)
+                if (stream.buffer.size > MAX_REMOTE_BYTES) error("Реестр больше 512 KiB")
+                val text = stream.readUtf8()
                 val parsed = parseRemoteStrict(text)
-                remoteCache = parsed
-                prefs().edit()
-                    .putString(KEY_REMOTE_CACHE, text)
-                    .putLong(KEY_REMOTE_UPDATED, System.currentTimeMillis())
-                    .apply()
+                val now = System.currentTimeMillis()
+                prefs().edit().putString(KEY_REMOTE_URL, url).putString(KEY_REMOTE_CACHE_URL, url)
+                    .putString(KEY_REMOTE_CACHE, text).putLong(KEY_REMOTE_UPDATED, now).apply()
+                remoteCache = RemoteData(url,parsed,now)
                 lastError = null
                 NetworkDnsPolicy.clearCache()
             }
@@ -246,8 +271,9 @@ object DnsRegistryManager {
             ?: throw IllegalArgumentException("Некорректный URL реестра")
         if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank())
             throw IllegalArgumentException("Реестр должен использовать https://")
-        if (uri.userInfo != null || uri.fragment != null)
-            throw IllegalArgumentException("URL реестра не должен содержать логин или fragment")
+        if (uri.userInfo != null || uri.fragment != null || uri.query != null)
+            throw IllegalArgumentException("URL реестра не должен содержать логин, параметры или фрагмент")
+        check(NetworkEndpointPolicy.isRemoteAddress(uri.toString())) { "Реестр должен иметь публичный HTTPS-адрес" }
         return uri.toString()
     }
 

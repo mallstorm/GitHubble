@@ -602,6 +602,26 @@ object NetworkDnsPolicy {
         return s.matches(Regex("""\d{1,3}(?:\.\d{1,3}){3}""")) || s.contains(':')
     }
 
+    /** The anonymous health path must not connect to loopback/LAN, even if a DNS profile supplies them. */
+    internal fun requirePublicDiagnosticAddresses(addresses: List<InetAddress>): List<InetAddress> {
+        if (addresses.isEmpty()) throw UnknownHostException("DNS не вернул адрес")
+        if (addresses.any { !isPublicAddress(it) }) throw UnknownHostException("DNS вернул непубличный IP")
+        return addresses
+    }
+
+    internal fun publicDiagnosticHost(value: String): String {
+        val host = IDN.toASCII(value.trim().trimEnd('.'), IDN.USE_STD3_ASCII_RULES).lowercase()
+        require(host.length in 4..253 && host.any { it.isLetter() } && '.' in host && !isIpLiteral(host)) {
+            "Укажите публичное доменное имя"
+        }
+        val url = ("https://" + host).toHttpUrlOrNull() ?: throw IllegalArgumentException("Некорректный домен")
+        require(url.host.equals(host,ignoreCase=true) && url.port==443 && url.encodedPath=="/" && url.query==null && url.fragment==null) {
+            "Укажите домен без пути, порта и параметров"
+        }
+        NetworkEndpointPolicy.requireRemoteOrigin(url)
+        return host
+    }
+
     internal fun isPublicAddress(address: InetAddress): Boolean {
         if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
             address.isSiteLocalAddress || address.isMulticastAddress) return false

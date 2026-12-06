@@ -68,7 +68,9 @@ public final class AgentChatUiInstrumentation extends Instrumentation {
                               Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
           waitForIdleSync();
           SystemClock.sleep(350);
-          if (theme.equals("light") && scale.equals("1.0")) {verifyNativeTools(app);ChangeReviewUiChecks.run(this,app);
+          if (theme.equals("light") && scale.equals("1.0")) {
+            verifyDnsRoutingScreen(app);
+            verifyNativeTools(app);ChangeReviewUiChecks.run(this,app);
           Stage3UiChecks.run(this,app);}
           if(theme.equals("blue")&&scale.equals("1.0"))ThemeUiChecks.run(this,app);
           if(theme.equals("light")||theme.equals("blue"))RepositoryUiChecks.run(this,app);
@@ -446,6 +448,26 @@ public final class AgentChatUiInstrumentation extends Instrumentation {
   }
 
   /** Exercise the actual pre-send classifier on Android ICU, not only on a host JVM. */
+  private void verifyDnsRoutingScreen(Activity app) {
+    main(() -> {
+      android.app.Dialog dialog = new app.githubble.mobile.ui.DnsRoutingScreen(app,
+          new app.githubble.mobile.ui.GitAgentUi(app, android.graphics.Color.WHITE),
+          Runnable::run).show();
+      try {
+        View root = dialog.getWindow().getDecorView();
+        check(find(root, "Режим DNS") != null, "DNS overview missing");
+        check(find(root, "Диагностика").performClick(), "DNS diagnostics tab did not open");
+        check(find(root, "Проверка домена") != null || find(root, "Проверить домен") != null,
+            "DNS domain action missing");
+        check(find(root, "Профили").performClick(), "DNS profiles tab did not open");
+        check(find(root, "Добавить свой профиль") != null, "DNS add profile action missing");
+        check(find(root, "Источник каталога") != null, "DNS catalogue settings missing");
+      } finally {
+        dialog.dismiss();
+      }
+    });
+  }
+
   private static void verifyRepositoryQuestionDispatch() {
     String cotton = "Репозиторий Cotton видишь?";
     check(cotton.equals(DirectAnswers.repositoryQuery(cotton, new JSONArray())),
