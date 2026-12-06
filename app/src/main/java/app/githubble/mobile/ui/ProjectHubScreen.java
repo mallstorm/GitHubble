@@ -91,7 +91,7 @@ public final class ProjectHubScreen {
                 String repo=p.optString("repository");
                 TextView where=text(repo.isEmpty()?"Локальный проект":repo+" · "+p.optString("baseBranch","main"),12,false,muted);
                 where.setSingleLine();where.setEllipsize(android.text.TextUtils.TruncateAt.END);where.setPadding(0,dp(2),0,0);labels.addView(where);
-                TextView meta=text("задач: "+count+" · папка: "+(p.optString("workspaceId").isEmpty()?"нет":"есть")+" · доступ AI: "+(p.optBoolean("modelAccess")?"вкл":"выкл"),12,false,muted);
+                TextView meta=text("задач: "+count+" · папка: "+(p.optString("workspaceId").isEmpty()?"нет":"есть")+" · чтение: "+(p.optBoolean("modelAccess")?"в задаче":"приостановлено"),12,false,muted);
                 meta.setPadding(0,dp(2),0,0);labels.addView(meta);
                 row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
                 TextView cross=text("✕",18,true,0xFFC75B66);cross.setGravity(Gravity.CENTER);
@@ -201,11 +201,11 @@ public final class ProjectHubScreen {
                     JSONObject task=tasks.optJSONObject(index);
                     new TaskWorkPanel(activity,store,account,task.optString("taskId"),current,refresh,changes).show();
                 }).setPositiveButton("Новая задача",(d,w)->newTask(projectId))
-                .setNeutralButton(project.optBoolean("modelAccess")?"Отозвать доступ AI":"Доступ AI",(d,w)->{
+                .setNeutralButton(project.optBoolean("modelAccess")?"Приостановить чтение":"Возобновить чтение",(d,w)->{
                     if(!current.getAsBoolean())return;
                     if(project.optBoolean("modelAccess")){store.registry.modelAccess(account,projectId,false);tasks(projectId);return;}
                     new SheetDialog.Builder(activity).setTitle("Доступ модели к проекту")
-                        .setMessage("Разрешить передачу данных этого проекта выбранному AI-провайдеру? Файлы и GitHub дополнительно ограничены существующими настройками. CI-логи требуют отдельного согласия.")
+                        .setMessage("Возобновить доступ модели к данным этого проекта для работы по задачам? Прочитанные данные могут передаваться выбранному провайдеру. Для CI-логов по-прежнему нужно отдельное подтверждение.")
                         .setPositiveButton("Разрешить",(x,y)->{if(current.getAsBoolean()){store.registry.modelAccess(account,projectId,true);tasks(projectId);}})
                         .setNegativeButton("Отмена",null).show();
                 }).setNegativeButton("Проекты",(d,w)->show()).show();

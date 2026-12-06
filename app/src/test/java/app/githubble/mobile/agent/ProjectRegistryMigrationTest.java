@@ -14,7 +14,7 @@ public class ProjectRegistryMigrationTest {
         old.put(prefix+"thread_chat00001","[{\"body\":\"do not lose\"}]");
         ProjectRegistry projects=new ProjectRegistry(store);store.backup("alice",old);projects.migrate("alice",old);projects.migrate("alice",old);
         assertEquals(1,projects.list("alice").length());assertEquals(2,new TaskRepository(store).list("alice",null).length());
-        assertFalse(projects.list("alice").getJSONObject(0).getBoolean("modelAccess"));
+        assertTrue(projects.list("alice").getJSONObject(0).getBoolean("modelAccess"));
         assertTrue(memory.data.get(UnifiedAgentStore.key("alice")+"_legacy_backup").contains("do not lose"));
         assertEquals(0,projects.list("bob").length());
     }

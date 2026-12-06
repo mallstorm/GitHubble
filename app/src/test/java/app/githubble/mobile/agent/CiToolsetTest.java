@@ -34,6 +34,18 @@ public class CiToolsetTest {
         assertEquals("UNKNOWN",s.s.getString("state"));ci(a,s).build("7");assertEquals(1,a.posts);
         a.runs.put(a.run(3,SHA,""));assertEquals(3,ci(a,s).build("7").getLong("run_id"));assertEquals(1,a.posts);
     }
+    @Test public void supervisorReconcilesPendingDispatchWithoutAnyNewWrite()throws Exception{
+        Api a=new Api();Memory s=new Memory();a.loseResponse=true;
+        try{ci(a,s).build("7");fail();}catch(java.io.IOException expected){}
+        assertFalse(ci(a,s).reconcileDispatch().optBoolean("dispatched"));
+        a.runs.put(a.run(3,OTHER,"success")).put(a.run(4,SHA,"").put("workflow_id",19));
+        assertEquals(0,ci(a,s).reconcileDispatch().optLong("run_id"));
+        a.runs.put(a.run(5,SHA,"success"));
+        assertTrue(ci(a,s).reconcileDispatch().getBoolean("done"));
+        assertEquals(5,s.s.getLong("runId"));assertEquals(1,a.posts);
+        try{ci(a,s).reconcileDispatch();fail();}catch(IllegalStateException expected){}
+        assertEquals(1,a.posts);
+    }
     @Test public void failedRunIsChargedOnceAndFixRequiresNewSha()throws Exception {
         Api a=new Api();Memory s=new Memory();a.runs.put(a.run(1,SHA,"failure"));ci(a,s).build("");
         assertEquals("FIX_SOURCE",ci(a,s).failure(1,false).getJSONObject("decision").getString("action"));

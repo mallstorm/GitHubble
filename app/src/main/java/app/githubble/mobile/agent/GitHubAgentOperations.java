@@ -177,7 +177,7 @@ public final class GitHubAgentOperations {
         String base="https://api.github.com/repos/"+repository(a,linked);
         switch(name){
             case "repository_branches":return new JSONObject().put("branches",api.getArray(base+"/branches?per_page=100")).put("limit",100);
-            case "repository_issues":return new JSONObject().put("issues",api.getArray(base+"/issues?state=all&per_page=30")).put("limit",30);
+            case "repository_issues":return new JSONObject().put("issues",app.githubble.mobile.repository.RepositoryIssuePage.onlyIssues(api.getArray(base+"/issues?state=all&per_page=30"))).put("limit",30);
             case "repository_pulls":return new JSONObject().put("pull_requests",api.getArray(base+"/pulls?state=all&per_page=30")).put("limit",30);
             case "issue_details":return api.getJson(base+"/issues/"+number(a));
             case "pull_request_details":return api.getJson(base+"/pulls/"+number(a));

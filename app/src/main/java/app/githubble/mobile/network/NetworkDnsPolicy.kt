@@ -602,7 +602,7 @@ object NetworkDnsPolicy {
         return s.matches(Regex("""\d{1,3}(?:\.\d{1,3}){3}""")) || s.contains(':')
     }
 
-    private fun isPublicAddress(address: InetAddress): Boolean {
+    internal fun isPublicAddress(address: InetAddress): Boolean {
         if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
             address.isSiteLocalAddress || address.isMulticastAddress) return false
         if (address is Inet4Address) {

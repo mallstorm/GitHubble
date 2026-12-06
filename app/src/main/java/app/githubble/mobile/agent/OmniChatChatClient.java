@@ -84,7 +84,10 @@ public final class OmniChatChatClient {
         throw new IllegalStateException("Нет доступных ключей "+(store==null?provider:store.displayName(provider))+": все отключены, исчерпаны или на паузе"
             +(wait>0?" (ближайший освободится через "+Math.max(1,(wait-System.currentTimeMillis()+999)/1000)+" с)":""));
     }
-    public static void reportUsage(long input,long output,boolean reported){LAST_USAGE.set(new Usage(input,output,reported));}
+    public static void reportUsage(long input,long output,boolean reported){reportUsage(input,output,reported,null,null);}
+    public static void reportUsage(long input,long output,boolean reported,Long cacheRead,Long cacheWrite){
+        LAST_USAGE.set(new Usage(input,output,reported,cacheRead,cacheWrite));
+    }
     /** Endpoint and protocol are resolved from the existing provider configuration before selection. */
     public ModelTransport agentTransport(String owner,String provider,String model,String credential,
             AgentExecutionEngine.Completion compatible,java.util.function.Consumer<Usage> usageObserver) {
@@ -99,11 +102,13 @@ public final class OmniChatChatClient {
             "anthropic".equals(wire)?NativeToolTransport.Protocol.ANTHROPIC_MESSAGES:
             "gemini".equals(wire)?NativeToolTransport.Protocol.GEMINI:NativeToolTransport.Protocol.CHAT_COMPLETIONS;
         final String key=nativeRuntime.toolKey(provider,model,credential,owner,wire);
+        // The configured endpoint, not a model name or provider alias, authorizes a special wire field.
+        final PromptPrefixCache.Mode mode=nativeRuntime.promptCacheMode(provider,model,credential,owner,wire);
         ModelTransport raw=new NativeToolTransport(protocol,model,
-            request->nativeRuntime.postToolJson(provider,model,credential,owner,wire,request));
+            request->nativeRuntime.postToolJson(provider,model,credential,owner,wire,request),mode);
         ModelTransport counted=(instructions,tools,history)->{
             ModelTransport.Turn turn=raw.complete(instructions,tools,history);
-            if(usageObserver!=null&&(turn.inputTokens>0||turn.outputTokens>0))usageObserver.accept(new Usage(turn.inputTokens,turn.outputTokens,true));
+            if(usageObserver!=null)usageObserver.accept(usage(PromptPrefixCache.response(turn.nativeResponse,wire)));
             return turn;
         };
         return new AdaptiveToolTransport(counted,envelope,new AdaptiveToolTransport.Cache(){
@@ -192,19 +197,30 @@ public final class OmniChatChatClient {
     /** Reported by an AI API for the current worker thread; not a subscription quota. */
     public static final class Usage {
         public final long inputTokens,outputTokens;
+        public final Long cacheReadTokens, cacheWriteTokens;
         public final boolean reported;
-        Usage(long input,long output,boolean reported){
+        Usage(long input,long output,boolean reported){this(input,output,reported,null,null);}
+        Usage(long input,long output,boolean reported,Long cacheRead,Long cacheWrite){
             inputTokens=Math.max(0,input);outputTokens=Math.max(0,output);this.reported=reported;
+            cacheReadTokens=cacheRead;cacheWriteTokens=cacheWrite;
         }
     }
     private static final ThreadLocal<Usage> LAST_USAGE=new ThreadLocal<>();
     public static Usage takeUsage(){Usage usage=LAST_USAGE.get();LAST_USAGE.remove();return usage;}
+    private static Usage usage(PromptPrefixCache.Meter meter){
+        return new Usage(meter.input==null?0:meter.input,meter.output==null?0:meter.output,
+            meter.input!=null||meter.output!=null,meter.cacheRead,meter.cacheWrite);
+    }
     private static void captureUsage(JSONObject response){
-        JSONObject usage=response.optJSONObject("usage");
-        if(usage==null){LAST_USAGE.set(new Usage(0,0,false));return;}
-        long input=usage.has("input_tokens")?usage.optLong("input_tokens"):usage.optLong("prompt_tokens");
-        long output=usage.has("output_tokens")?usage.optLong("output_tokens"):usage.optLong("completion_tokens");
-        LAST_USAGE.set(new Usage(input,output,true));
+        Usage current=usage(PromptPrefixCache.response(response,response.has("usageMetadata")?"gemini":"openai-chat"));
+        Usage previous=LAST_USAGE.get();
+        // Usage can arrive in a final SSE frame. Later metadata-only frames must not erase it.
+        if(previous==null||current.reported||current.cacheReadTokens!=null||current.cacheWriteTokens!=null)
+            LAST_USAGE.set(new Usage(current.reported||previous==null?current.inputTokens:previous.inputTokens,
+                current.reported||previous==null?current.outputTokens:previous.outputTokens,
+                current.reported||(previous!=null&&previous.reported),
+                current.cacheReadTokens!=null||previous==null?current.cacheReadTokens:previous.cacheReadTokens,
+                current.cacheWriteTokens!=null||previous==null?current.cacheWriteTokens:previous.cacheWriteTokens));
     }
 
     private static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
@@ -247,7 +263,7 @@ public final class OmniChatChatClient {
     }
 
     public static boolean supportsVision(String provider){
-        return app.githubble.mobile.network.NativeSubscriptionRuntime.supports(provider)||java.util.Arrays.asList("openai","gemini","openrouter","anthropic","xai","groq","mistral","together","nvidia","ollama","custom","proxy-external").contains(provider)||OmniChatConnectionStore.isCustom(provider);
+        return app.githubble.mobile.network.NativeSubscriptionRuntime.supports(provider)||java.util.Arrays.asList("openai","gemini","openrouter","anthropic","xai","groq","mistral","together","nvidia","custom","proxy-external").contains(provider)||OmniChatConnectionStore.isCustom(provider);
     }
 
     public String completeWithImage(String provider,String model,String credential,

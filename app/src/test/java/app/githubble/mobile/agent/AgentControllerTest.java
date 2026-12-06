@@ -18,10 +18,10 @@ public class AgentControllerTest {
         try{s.check();fail();}catch(java.util.concurrent.CancellationException expected){}
         assertEquals("project",s.projectId);
     }
-    @Test public void actualControllerPersistsBudgetAndRequiresReviewInsteadOfClaimingCompletion() throws Exception {
+    @Test public void selectedProjectRunsWithoutExtraReadConsentAndPersistsBudget() throws Exception {
         UnifiedAgentStore store=new UnifiedAgentStore(new UnifiedAgentTestSupport.Memory());
         ProjectRegistry projects=new ProjectRegistry(store);TaskRepository tasks=new TaskRepository(store);
-        String project=projects.create("a","Demo","","main").getString("projectId");projects.modelAccess("a",project,true);
+        String project=projects.create("a","Demo","","main").getString("projectId");
         String task=tasks.create("a",project,"Inspect", "Maintain the source").getString("taskId");TaskSession session=new TaskSession("a",project,task,()->{});
         ToolBroker broker=new ToolBroker(session,d->true,(d,a)->true,(n,a)->"source",UnifiedAgentTestSupport.journal());broker.register(UnifiedAgentTestSupport.read());
         java.util.concurrent.atomic.AtomicInteger rounds=new java.util.concurrent.atomic.AtomicInteger();
@@ -31,9 +31,10 @@ public class AgentControllerTest {
         assertEquals("REVIEW",saved.getString("state"));assertEquals("Maintain the source",saved.getString("goal"));assertEquals(2,saved.getJSONObject("budget").getInt("rounds"));
         assertEquals(1,saved.getJSONObject("budget").getInt("tools"));assertTrue(saved.getJSONArray("loopHistory").toString().contains("source"));
     }
-    @Test public void controllerNeverCallsModelWithoutProjectConsent() throws Exception {
+    @Test public void controllerNeverCallsModelAfterProjectReadWasPaused() throws Exception {
         UnifiedAgentStore store=new UnifiedAgentStore(new UnifiedAgentTestSupport.Memory());ProjectRegistry projects=new ProjectRegistry(store);TaskRepository tasks=new TaskRepository(store);
-        String project=projects.create("a","Demo","owner/private","main").getString("projectId");String task=tasks.create("a",project,"Inspect", "").getString("taskId");TaskSession session=new TaskSession("a",project,task,()->{});
+        String project=projects.create("a","Demo","owner/private","main").getString("projectId");projects.modelAccess("a",project,false);
+        String task=tasks.create("a",project,"Inspect", "").getString("taskId");TaskSession session=new TaskSession("a",project,task,()->{});
         ToolBroker broker=new ToolBroker(session,d->true,(d,a)->true,(n,a)->{fail();return "";},UnifiedAgentTestSupport.journal());
         try{new AgentController(tasks,projects).executeLoop(session,"Inspect", "",(prompt,tools,history)->{fail("private context reached model");return null;},broker,n->{});fail();}
         catch(SecurityException expected){}assertEquals(0,tasks.get("a",task).getJSONObject("budget").getInt("rounds"));

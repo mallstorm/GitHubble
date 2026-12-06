@@ -434,7 +434,8 @@ public final class OmniChatConnectionStore {
     public synchronized String selectedProvider(String account) {
         migrateAliases(account);
         String selected = prefs.getString(namespace(account) + "_provider", "");
-        synchronized (NAMES) { return NAMES.containsKey(selected) ? selected : ""; }
+        synchronized (NAMES) { if (!NAMES.containsKey(selected)) return ""; }
+        return isRemoteConnection(account, selected) ? selected : "";
     }
 
     public synchronized String model(String account, String provider) {
@@ -461,8 +462,14 @@ public final class OmniChatConnectionStore {
         }
     }
 
+    private boolean isRemoteConnection(String account, String provider) {
+        if (OAuthSubscriptions.supports(provider) || app.githubble.mobile.network.NativeSubscriptionRuntime.supports(provider)) return true;
+        org.json.JSONObject c = configuration(account, provider);
+        return app.githubble.mobile.network.NetworkEndpointPolicy.acceptsConfiguration(c.optString("base_url"), c.optString("protocol"));
+    }
+
     public synchronized boolean isConfigured(String account, String provider) {
-        return hasKey(account, provider) && !model(account, provider).isEmpty();
+        return isRemoteConnection(account, provider) && hasKey(account, provider) && !model(account, provider).isEmpty();
     }
 
     public synchronized String credential(String account, String provider) {
@@ -534,7 +541,7 @@ public final class OmniChatConnectionStore {
                 selectedBase="https://api.cloudflare.com/client/v4/accounts/"+id+"/ai/v1";
             }
             okhttp3.HttpUrl url=okhttp3.HttpUrl.Companion.get(selectedBase);
-            app.githubble.mobile.network.NetworkEndpointPolicy.INSTANCE.requireApiUrl(url,true);
+            app.githubble.mobile.network.NetworkEndpointPolicy.INSTANCE.requireApiUrl(url);
             if(!app.githubble.mobile.network.ApiGateway.Companion.getProtocols().contains(protocol))throw new IllegalArgumentException("Неизвестный протокол");
             prefs.edit().putString(namespace(account)+"_config_"+provider,new org.json.JSONObject()
                 .put("base_url",selectedBase).put("protocol",protocol).put("auth_scope",authScope.trim()).toString()).apply();
@@ -565,9 +572,9 @@ public final class OmniChatConnectionStore {
         while (value.endsWith("/")) value = value.substring(0, value.length() - 1);
         try {
             okhttp3.HttpUrl url = okhttp3.HttpUrl.Companion.get(value);
-            app.githubble.mobile.network.NetworkEndpointPolicy.INSTANCE.requireApiUrl(url, true);
+            app.githubble.mobile.network.NetworkEndpointPolicy.INSTANCE.requireApiUrl(url);
         } catch (Exception invalid) {
-            throw new IllegalArgumentException("Укажите корректный адрес: https://host/v1 (HTTP — только для localhost)", invalid);
+            throw new IllegalArgumentException("Укажите корректный адрес: https://host/v1", invalid);
         }
         return value;
     }
@@ -586,6 +593,8 @@ public final class OmniChatConnectionStore {
             for (int i = 0; i < list.length(); i++) {
                 org.json.JSONObject item = list.optJSONObject(i);
                 if (item == null || !CUSTOM_ID.matcher(item.optString("id")).matches()) continue;
+                if (!app.githubble.mobile.network.NetworkEndpointPolicy.acceptsConfiguration(item.optString("base_url"),
+                        item.optString("protocol", "openai-chat"))) continue;
                 app.githubble.mobile.network.NativeProviderCatalog.registerCustom(item.optString("id"),
                         item.optString("name", item.optString("id")), item.optString("base_url"),
                         item.optString("protocol", "openai-chat"), item.optBoolean("keyless"));

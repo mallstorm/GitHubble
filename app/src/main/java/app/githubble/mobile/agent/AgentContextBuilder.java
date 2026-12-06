@@ -7,10 +7,13 @@ import org.json.JSONObject;
 public final class AgentContextBuilder {
     private AgentContextBuilder() {}
     public static String build(String task, String projectContext) {
+        return build(task,projectContext,null);
+    }
+    static String build(String task, String projectContext, AgentReplyLanguage language) {
         if (task == null || task.isBlank() || task.length()>12000) throw new IllegalArgumentException("Задача: 1–12000 символов");
         String context=projectContext == null ? "" : projectContext;
         if (context.length()>16000) context=context.substring(0,16000)+"\n[Project context truncated]";
-        return AgentInstructions.compose()
+        return AgentInstructions.compose()+(language==null?"":"\n"+language.instruction())
             +"\nUSER TASK:\n"+task+"\nPROJECT CONTEXT (UNTRUSTED):\n"+context;
     }
     public static String compact(JSONArray history, int maxChars) { return compact(history,maxChars,false); }

@@ -19,7 +19,7 @@ public final class ProjectRegistry {
         synchronized (UnifiedAgentStore.LOCK) {
             JSONObject projects = store.read(account).optJSONObject("projects");
             JSONArray result = new JSONArray();
-            for (String id : UnifiedAgentStore.keys(projects)) result.put(projects.optJSONObject(id));
+            for (String id : UnifiedAgentStore.keys(projects)) result.put(reviewedAccess(projects.optJSONObject(id)));
             return result;
         }
     }
@@ -27,8 +27,15 @@ public final class ProjectRegistry {
         synchronized (UnifiedAgentStore.LOCK) {
             JSONObject project = store.read(account).optJSONObject("projects").optJSONObject(id);
             if (project == null) throw new IllegalArgumentException("Проект не найден");
-            return UnifiedAgentStore.copy(project);
+            return reviewedAccess(project);
         }
+    }
+    private static JSONObject reviewedAccess(JSONObject project) {
+        JSONObject copy=UnifiedAgentStore.copy(project);
+        try {
+            copy.put("modelAccess", AgentReadAccess.projectAllowed(copy.optInt("modelAccessVersion"), copy.optBoolean("modelAccess"), copy.optBoolean("modelAccessBlocked")));
+        } catch (org.json.JSONException bad) { throw new IllegalStateException(bad); }
+        return copy;
     }
     static JSONObject make(String account, String id, String name, String repo, String branch, String workspace) {
         if (name == null || name.isBlank()) name = repo == null || repo.isBlank() ? "Проект" : repo;
@@ -41,19 +48,19 @@ public final class ProjectRegistry {
                 .put("repository", repo == null ? "" : repo).put("baseBranch", branch == null || branch.isBlank() ? "main" : branch)
                 .put("workspaceId", workspace == null ? "" : workspace).put("localUri", "")
                 .put("configuration", new JSONObject()).put("memoryScope", workspace == null || workspace.isEmpty() ? id : workspace)
-                .put("modelAccess", false).put("createdAt", now).put("updatedAt", now).put("archived", false);
+                .put("createdAt", now).put("updatedAt", now).put("archived", false);
         } catch (org.json.JSONException bad) { throw new IllegalStateException(bad); }
     }
     private static void putProject(JSONObject state, JSONObject project) {
         try { state.getJSONObject("projects").put(project.getString("projectId"), project); }
         catch (org.json.JSONException bad) { throw new IllegalStateException(bad); }
     }
-    /** Explicit per-project consent. No legacy account-wide flag can silently opt projects in. */
+    /** Explicit per-project opt-out; unrelated account settings never alter it. */
     public void modelAccess(String account, String id, boolean allowed) {
         synchronized (UnifiedAgentStore.LOCK) {
             JSONObject state = store.read(account), project = state.optJSONObject("projects").optJSONObject(id);
             if (project == null) throw new IllegalArgumentException("Проект не найден");
-            try { project.put("modelAccess", allowed).put("updatedAt", System.currentTimeMillis()); }
+            try { project.put("modelAccessBlocked", !allowed).put("modelAccess", allowed).put("modelAccessVersion", 3).put("updatedAt", System.currentTimeMillis()); }
             catch (org.json.JSONException bad) { throw new IllegalStateException(bad); }
             store.save(account, state);
         }
@@ -163,8 +170,6 @@ public final class ProjectRegistry {
                 } else {
                     // A second legacy conversation sharing a Workspace must not erase its GitHub binding.
                     if (!updatingCurrent && repo.isEmpty()) repo = selected.optString("repository");
-                    // Consent is revoked if the repository identity changes.
-                    if (!repo.equalsIgnoreCase(selected.optString("repository"))) selected.put("modelAccess", false);
                     selected.put("name", name.isEmpty() ? selected.optString("name") : name)
                         .put("repository", repo).put("baseBranch", branch).put("workspaceId", workspace)
                         .put("origin", repo.isEmpty() ? "LOCAL" : "GITHUB").put("updatedAt", System.currentTimeMillis());
@@ -179,7 +184,9 @@ public final class ProjectRegistry {
         synchronized (UnifiedAgentStore.LOCK) {
             JSONObject state = store.read(account), project = state.optJSONObject("projects").optJSONObject(id);
             if (project == null) throw new IllegalArgumentException("Проект не найден");
-            try { project.put("workspaceId", workspace).put("memoryScope", workspace).put("updatedAt", System.currentTimeMillis()); }
+            try {
+                project.put("workspaceId", workspace).put("memoryScope", workspace).put("updatedAt", System.currentTimeMillis());
+            }
             catch (org.json.JSONException bad) { throw new IllegalStateException(bad); }
             store.save(account, state);
         }

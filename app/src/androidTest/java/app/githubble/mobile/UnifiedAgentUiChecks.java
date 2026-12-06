@@ -22,7 +22,7 @@ final class UnifiedAgentUiChecks {
         if(!project.equals(store.projectId(account,first)))throw new AssertionError("Restart lost permanent project");
         if(!"First task context".equals(store.messages(account,first).getJSONObject(0).getString("body")))
             throw new AssertionError("Tasks shared conversation content");
-        if(store.registry.get(account,project).optBoolean("modelAccess"))throw new AssertionError("Upgrade opted project into external model access");
+        if(!store.registry.get(account,project).optBoolean("modelAccess"))throw new AssertionError("Selected project cannot be used by default");
         store.deleteConversation(account,second);
         if(store.registry.list(account).length()!=1||store.tasks.list(account,project).length()!=1)
             throw new AssertionError("Task deletion removed its project");

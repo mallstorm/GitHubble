@@ -41,14 +41,13 @@ import java.util.TimeZone
 
 
 /** Null means API did not report an exact token count. */
-data class UsageSnapshot(val inputTokens: Long?, val outputTokens: Long?)
+data class UsageSnapshot(val inputTokens: Long?, val outputTokens: Long?,
+                         val cacheReadTokens: Long? = null, val cacheWriteTokens: Long? = null)
 data class CloudflareAccount(val id: String, val name: String)
 
 /** HTTP transport and wire-protocol adapters. Never follows redirects carrying user API keys. */
 class ApiGateway(private val context: Context) {
-    private val client = OkHttpClient.Builder()
-        .dns(NetworkDnsPolicy.dns())
-        .addInterceptor(NetworkDnsPolicy.feedbackInterceptor())
+    private val client = AiNetwork.client().newBuilder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
@@ -64,9 +63,8 @@ class ApiGateway(private val context: Context) {
         const val RESPONSES = "openai-responses"
         const val ANTHROPIC = "anthropic"
         const val GEMINI = "gemini"
-        const val OLLAMA = "ollama"
         const val CHATGPT_WEB = "chatgpt-web"
-        val protocols = listOf(CHAT, RESPONSES, ANTHROPIC, GEMINI, OLLAMA, CHATGPT_WEB)
+        val protocols = listOf(CHAT, RESPONSES, ANTHROPIC, GEMINI, CHATGPT_WEB)
 
         /**
          * Chat Completions requires each function tool as
@@ -125,14 +123,12 @@ class ApiGateway(private val context: Context) {
         /** Appending segments to a base ending in /v1 never creates a second /v1. */
         fun endpoint(base: String, protocol: String, vararg segments: String): HttpUrl {
             val url = base.trim().trimEnd('/').toHttpUrlOrNull() ?: throw ApiFailure("Некорректный адрес API")
-            val allowLocalHttp = protocol == OLLAMA ||
-                (protocol == CHAT && url.encodedPath.trimEnd('/').endsWith("/v1"))
-            NetworkEndpointPolicy.requireApiUrl(url, allowLocalHttp = allowLocalHttp)
+            require(protocol in protocols) { "Неподдерживаемый протокол" }
+            NetworkEndpointPolicy.requireApiUrl(url)
             val suffix = when (protocol) {
                 CHAT -> "/chat/completions"
                 RESPONSES -> "/responses"
                 ANTHROPIC -> "/messages"
-                OLLAMA -> "/api/chat"
                 else -> ""
             }
             val builder = url.newBuilder()
@@ -143,7 +139,6 @@ class ApiGateway(private val context: Context) {
                 url.encodedPath.endsWith("/chat/completions") -> 2
                 url.encodedPath.endsWith("/responses") -> 1
                 suffix.isNotEmpty() && url.encodedPath.endsWith(suffix) -> suffix.count { it == '/' }
-                protocol == OLLAMA && url.encodedPath.endsWith("/api") -> 1
                 else -> 0
             }
             repeat(endpointSegments) { builder.removePathSegment(builder.build().pathSize - 1) }
@@ -351,7 +346,6 @@ class ApiGateway(private val context: Context) {
                     .addQueryParameter("type", "chat")
                     .addQueryParameter("include_providers", "true")
                     .build()
-            protocol == OLLAMA -> endpoint(base, protocol, "api", "tags")
             else -> endpoint(base, protocol, "models")
         }
         var ids = emptyList<String>()
@@ -392,10 +386,10 @@ class ApiGateway(private val context: Context) {
                     }
                 }.distinct().sorted()
             } else {
-                val items = json.optJSONArray(if (protocol == OLLAMA || protocol == GEMINI) "models" else "data") ?: JSONArray()
+                val items = json.optJSONArray(if (protocol == GEMINI) "models" else "data") ?: JSONArray()
                 ids = (0 until items.length()).mapNotNull { i ->
                     val item = items.optJSONObject(i)
-                    val key = if (protocol == OLLAMA) "name" else if (protocol == GEMINI) "name" else "id"
+                    val key = if (protocol == GEMINI) "name" else "id"
                     item?.optString(key)?.removePrefix(if (protocol == GEMINI) "models/" else "")?.takeIf { it.isNotBlank() }
                 }.sorted()
             }
@@ -766,8 +760,7 @@ class ApiGateway(private val context: Context) {
             GEMINI -> JSONObject().put("contents", geminiHistory(history)).also {
                 if (provider.systemPrompt.isNotBlank()) it.put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", provider.systemPrompt))))
             }
-            else -> JSONObject().put("model", provider.model).put("stream", true)
-                .put("messages", ollamaHistory(provider.systemPrompt, history))
+            else -> throw ApiFailure("Неподдерживаемый протокол")
         }
         val url = when (protocol) {
             CHAT -> endpoint(provider.baseUrl, protocol, "chat", "completions")
@@ -775,15 +768,14 @@ class ApiGateway(private val context: Context) {
             ANTHROPIC -> endpoint(provider.baseUrl, protocol, "messages")
             GEMINI -> endpoint(provider.baseUrl, protocol, "models", "${provider.model.removePrefix("models/")}:streamGenerateContent")
                 .newBuilder().addQueryParameter("alt", "sse").build()
-            else -> endpoint(provider.baseUrl, protocol, "api", "chat")
+            else -> throw ApiFailure("Неподдерживаемый протокол")
         }
-        val req = request(url, key, protocol, provider.providerType, provider.authScope, providerSessionId(provider, history)).header("Accept", if (protocol == OLLAMA) "application/x-ndjson" else "text/event-stream")
+        val req = request(url, key, protocol, provider.providerType, provider.authScope, providerSessionId(provider, history)).header("Accept", "text/event-stream")
             .post(json.toString().toRequestBody(jsonType)).build()
         val output = StringBuilder()
         var done = false
         var completionFinished = false
-        var inputTokens: Long? = null
-        var outputTokens: Long? = null
+        val cacheMeter = app.githubble.mobile.agent.PromptPrefixCache.StreamMeter(protocol)
         suspend fun handle(payload: String) {
             if (payload == "[DONE]") { done = true; return }
             val event = try { JSONObject(payload) } catch (_: Exception) { return }
@@ -796,13 +788,7 @@ class ApiGateway(private val context: Context) {
                 ANTHROPIC -> event.optJSONObject("message")?.optJSONObject("usage") ?: event.optJSONObject("usage")
                 else -> event.optJSONObject("usage")
             }
-            fun count(vararg keys: String): Long? = usage?.let { u -> keys.firstOrNull { u.has(it) && !u.isNull(it) }?.let { u.optLong(it) } }
-            count("prompt_tokens", "input_tokens", "promptTokenCount")?.let { inputTokens = it }
-            count("completion_tokens", "output_tokens", "candidatesTokenCount")?.let { outputTokens = it }
-            if (protocol == OLLAMA && event.optBoolean("done")) {
-                if (event.has("prompt_eval_count")) inputTokens = event.optLong("prompt_eval_count")
-                if (event.has("eval_count")) outputTokens = event.optLong("eval_count")
-            }
+            cacheMeter.observe(usage)
             val addition = when (protocol) {
                 CHAT -> {
                     val choice = event.optJSONArray("choices")?.optJSONObject(0)
@@ -834,32 +820,23 @@ class ApiGateway(private val context: Context) {
                     val parts = candidate?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
                     (0 until parts.length()).joinToString("") { i -> parts.optJSONObject(i)?.optString("text", "").orEmpty() }
                 }
-                else -> {
-                    if (event.optBoolean("done")) done = true
-                    event.optJSONObject("message")?.optString("content", "").orEmpty()
-                }
+                else -> throw ApiFailure("Неподдерживаемый протокол")
             }
             if (addition.isNotEmpty() && addition != "null") { output.append(addition); onText(output.toString()) }
         }
         execute(req) { response ->
             val reader = response.body?.charStream()?.buffered() ?: throw ApiFailure("Пустой ответ сервера")
-            if (protocol == OLLAMA) {
-                while (!done) {
-                    currentCoroutineContext().ensureActive()
-                    handle(reader.readLine() ?: break)
-                }
-            } else {
-                val decoder = SseDecoder()
-                while (!done) {
-                    currentCoroutineContext().ensureActive()
-                    decoder.feed(reader.readLine() ?: break)?.let { handle(it) }
-                }
-                if (!done) decoder.flush()?.let { handle(it) }
+            val decoder = SseDecoder()
+            while (!done) {
+                currentCoroutineContext().ensureActive()
+                decoder.feed(reader.readLine() ?: break)?.let { handle(it) }
             }
+            if (!done) decoder.flush()?.let { handle(it) }
         }
         if (!done && !(protocol == CHAT && completionFinished)) throw ApiFailure("Соединение оборвалось до окончания генерации")
         if (output.isEmpty()) throw ApiFailure("Модель не вернула текстовый ответ")
-        onUsage(UsageSnapshot(inputTokens, outputTokens))
+        val totals = cacheMeter.snapshot()
+        onUsage(UsageSnapshot(totals.input, totals.output, totals.cacheRead, totals.cacheWrite))
         output.toString()
     }
 
@@ -1467,16 +1444,6 @@ class ApiGateway(private val context: Context) {
             val parts = JSONArray().put(JSONObject().put("text", text.ifBlank { " " }))
             imgs.forEach { (mime, data) -> parts.put(JSONObject().put("inline_data", JSONObject().put("mime_type", mime).put("data", data))) }
             arr.put(JSONObject().put("role", if (msg.role == "assistant") "model" else "user").put("parts", parts))
-        }
-    }
-
-    private fun ollamaHistory(system: String, history: List<MessageEntity>): JSONArray = JSONArray().also { arr ->
-        if (system.isNotBlank()) arr.put(JSONObject().put("role", "system").put("content", system))
-        history.filter { it.role in listOf("user", "assistant") }.forEach { msg ->
-            val (text, imgs) = textAndImages(msg, OLLAMA)
-            val item = JSONObject().put("role", msg.role).put("content", text)
-            if (imgs.isNotEmpty()) item.put("images", JSONArray().also { a -> imgs.forEach { a.put(it.second) } })
-            arr.put(item)
         }
     }
 

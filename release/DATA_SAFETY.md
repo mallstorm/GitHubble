@@ -1,19 +1,10 @@
-# Data safety declaration draft
+# Data safety: перечень для выпуска
 
-Collected by developer: none by default.
+Перед публикацией сопоставить актуальную сборку с декларацией магазина. Не ограничиваться перечнем данных GitHub.
 
-Processed on device:
-- GitHub OAuth token (encrypted with Android Keystore);
-- GitHub profile/repository content and local cache;
-- favorites, tracked developers, offline actions and UI preferences;
-- optional translation provider endpoint and API key (encrypted).
-
-Shared with third parties:
-- GitHub API requests are sent to GitHub;
-- text selected for translation is sent only to the provider configured by the user.
-
-User controls:
-- safe local export;
-- clear cache;
-- sign out;
-- delete all local data.
+- GitHub: профиль, содержимое репозиториев и выбранные изменения; Actions может обрабатывать резервные копии по запросу.
+- Выбранное AI API или подписка: сообщения и вложения по действию пользователя; код и данные, нужные для текущей задачи по GitHub или Workspace; диагностические логи по отдельному подтверждению.
+- Перевод/облачная диктовка: текст или аудио обрабатывает выбранная служба при использовании.
+- Google Drive и другие подключённые хранилища: опциональные настройки или архивы; снимок подключений исключает токены и ключи.
+- Локально: защищённые сеансы и ключи, настройки, кэш, очередь, история и Workspace.
+- Управление: приостановка чтения отдельного проекта или снятие привязки, выход, экспорт и удаление данных приложения. Общая папка Downloads и серверные данные не удаляются системным сбросом.

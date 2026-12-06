@@ -97,7 +97,7 @@ public final class TaskRepository {
             AgentController.put(budget,"maxTokens",Math.max(budget.optLong("maxTokens",AgentQuota.tokens()),budget.optLong("inputTokens")+budget.optLong("outputTokens")+AgentQuota.tokens()));
         });
     }
-    /** Invoked only by a physical user confirmation; audit previous budget instead of losing it. */
+    /** A normal Resume never resets CI cooldowns or budgets. This is the separate explicit recovery grant. */
     public void authorizeContinuation(String account,String id) {
         update(account,id,t->{
             JSONObject budget=t.optJSONObject("budget");

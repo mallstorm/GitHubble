@@ -3,6 +3,7 @@ package app.githubble.mobile.network
 import android.content.Context
 import app.githubble.mobile.agent.OmniChatConnectionStore
 import app.githubble.mobile.agent.OmniChatChatClient
+import app.githubble.mobile.agent.PromptPrefixCache
 import app.githubble.mobile.data.ProviderEntity
 import app.githubble.mobile.data.MessageEntity
 import kotlinx.coroutines.runBlocking
@@ -35,14 +36,16 @@ class NativeProviderRuntime(context:Context,private val store:OmniChatConnection
             val template=NativeProviderCatalog.profile(p)
             val c=store.configuration(owner,p)
             base=c.optString("base_url",template.base);protocol=NativeProviderCatalog.wireForModel(p,model,c.optString("protocol",template.protocol));scope=c.optString("auth_scope")
+            check(NetworkEndpointPolicy.acceptsConfiguration(base,protocol)) { "Задайте адрес удалённого HTTPS API" }
             if(key=="__local_no_auth__")key=""
             if(NativeProviderCatalog.isCustom(p))type="custom"
         }
         return ProviderEntity(id=1,name=store.displayName(p),baseUrl=base,encryptedApiKey="",model=model,protocol=protocol,
-            systemPrompt=instructions,providerType=type,authScope=scope,allowLocalHttp=base.startsWith("http://")) to key
+            systemPrompt=instructions,providerType=type,authScope=scope) to key
     }
     @JvmOverloads fun complete(p:String,model:String,raw:String,owner:String,history:JSONArray,instructions:String,mime:String?=null,image:ByteArray?=null,onText:java.util.function.Consumer<String>?=null):String{
         var inputTokens=0L;var outputTokens=0L;var reported=false
+        var cacheRead: Long?=null;var cacheWrite: Long?=null
         val response=runBlocking{
         val turns=mutableListOf<MessageEntity>()
         var attachment:LocalAttachment?=null
@@ -70,6 +73,7 @@ class NativeProviderRuntime(context:Context,private val store:OmniChatConnection
                 inputTokens=(u.inputTokens?:0).toLong()
                 outputTokens=(u.outputTokens?:0).toLong()
                 reported=u.inputTokens!=null||u.outputTokens!=null
+                cacheRead=u.cacheReadTokens;cacheWrite=u.cacheWriteTokens
             }
             return try{
                 gateway.stream(active,key,turns,text,usage)
@@ -95,7 +99,7 @@ class NativeProviderRuntime(context:Context,private val store:OmniChatConnection
             val fresh=NativeSubscriptionRuntime.current(p,raw,store,true);attempt(fresh.toString())
         }finally{attachment?.let{File(it.path).delete()}}
         }
-        OmniChatChatClient.reportUsage(inputTokens,outputTokens,reported)
+        OmniChatChatClient.reportUsage(inputTokens,outputTokens,reported,cacheRead,cacheWrite)
         return response
     }
     /** Wire protocol on which native tool calling may be attempted for this connection, or null. */
@@ -119,6 +123,9 @@ class NativeProviderRuntime(context:Context,private val store:OmniChatConnection
     fun setToolCapability(key:String,supported:Boolean){
         toolCache.edit().putString(key,if(supported)"1" else "0:"+System.currentTimeMillis()).apply()
     }
+    fun promptCacheMode(p:String,model:String,raw:String,owner:String,wire:String):PromptPrefixCache.Mode =
+        try { PromptPrefixCache.mode(p,provider(p,model,raw,owner,"").first.baseUrl,wire,model) }
+        catch (_:Exception){ PromptPrefixCache.Mode.OBSERVE_ONLY }
     /** Identifies the exact endpoint/model/protocol for capability caching. */
     fun toolKey(p:String,model:String,raw:String,owner:String,wire:String):String=
         listOf(p,model,provider(p,model,raw,owner,"").first.baseUrl,wire).joinToString("|")

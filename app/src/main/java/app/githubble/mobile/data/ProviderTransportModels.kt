@@ -10,7 +10,6 @@ data class ProviderEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val protocol: String = "openai-chat",
     val systemPrompt: String = "",
-    val allowLocalHttp: Boolean = false,
     val inputUsdPerMillion: Double = 0.0,
     val outputUsdPerMillion: Double = 0.0,
     /** Stable registry ID (not display name): dispatches vendor-specific auth. */

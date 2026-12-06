@@ -37,8 +37,28 @@ public final class AiUsageLedger {
                     .put("input_tokens",state.optLong("input_tokens")+reported.inputTokens)
                     .put("output_tokens",state.optLong("output_tokens")+reported.outputTokens);
             }
+            if(reported!=null&&(reported.cacheReadTokens!=null||reported.cacheWriteTokens!=null)){
+                state.put("cache_reported_calls",state.optLong("cache_reported_calls")+1L);
+                if(reported.cacheReadTokens!=null){
+                    state.put("cache_read_reported_calls",state.optLong("cache_read_reported_calls")+1L)
+                        .put("cache_read_tokens",PromptPrefixCache.saturated(state.optLong("cache_read_tokens"),reported.cacheReadTokens));
+                    if(reported.cacheReadTokens>0)state.put("cache_hits",state.optLong("cache_hits")+1L);
+                }
+                if(reported.cacheWriteTokens!=null)state.put("cache_write_reported_calls",state.optLong("cache_write_reported_calls")+1L)
+                    .put("cache_write_tokens",PromptPrefixCache.saturated(state.optLong("cache_write_tokens"),reported.cacheWriteTokens));
+            }
             prefs.edit().putString(id,state.toString()).apply();
         }catch(Exception e){throw new IllegalStateException("Не удалось сохранить локальный Usage",e);}
+    }
+    /** Count a deliberate local reuse without counting a provider request or estimating saved tokens. */
+    public synchronized void recordLocalReplay(String owner,String provider){
+        String id=scope(owner,provider);
+        JSONObject state;
+        try{state=new JSONObject(prefs.getString(id,"{}"));}catch(Exception damaged){state=new JSONObject();}
+        try{
+            state.put("local_replays",PromptPrefixCache.saturated(state.optLong("local_replays"),1L));
+            prefs.edit().putString(id,state.toString()).apply();
+        }catch(org.json.JSONException unlikely){throw new IllegalStateException(unlikely);}
     }
     public synchronized JSONObject snapshot(String owner,String provider){
         if(owner==null||"guest".equals(owner))return new JSONObject();

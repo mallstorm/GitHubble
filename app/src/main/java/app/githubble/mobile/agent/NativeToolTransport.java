@@ -10,8 +10,13 @@ public final class NativeToolTransport implements ModelTransport {
     private final Protocol protocol;
     private final String model;
     private final Endpoint endpoint;
+    private final PromptPrefixCache.Mode cacheMode;
+    private volatile boolean markerRejected;
     public NativeToolTransport(Protocol protocol, String model, Endpoint endpoint) {
-        this.protocol=protocol; this.model=model; this.endpoint=endpoint;
+        this(protocol, model, endpoint, PromptPrefixCache.Mode.OBSERVE_ONLY);
+    }
+    public NativeToolTransport(Protocol protocol, String model, Endpoint endpoint, PromptPrefixCache.Mode cacheMode) {
+        this.protocol=protocol; this.model=model; this.endpoint=endpoint; this.cacheMode=cacheMode;
     }
     public Turn complete(String instructions, JSONArray tools, JSONArray history) throws Exception {
         if (protocol==Protocol.ANTHROPIC_MESSAGES) return anthropic(instructions,tools,history);
@@ -76,9 +81,7 @@ public final class NativeToolTransport implements ModelTransport {
             }
             answer=OmniChatChatClient.chatOutput(response);
         }
-        JSONObject usage=response.optJSONObject("usage");
-        return new Turn(answer,calls,response,usage==null?0:usage.optLong("input_tokens",usage.optLong("prompt_tokens")),
-            usage==null?0:usage.optLong("output_tokens",usage.optLong("completion_tokens")));
+        return metered(answer,calls,response,protocol==Protocol.RESPONSES?"openai-responses":"openai-chat");
     }
     private static JSONObject call(String id,String name,String arguments) throws org.json.JSONException {
         if (id.isEmpty() || name.isEmpty()) throw new IllegalArgumentException("Пустой tool call");
@@ -111,9 +114,18 @@ public final class NativeToolTransport implements ModelTransport {
             }
             messages.put(new JSONObject().put("role","user").put("content",blocks));
         }
-        JSONObject body=new JSONObject().put("max_tokens",8192).put("system",instructions).put("messages",messages);
+        Object system=PromptPrefixCache.anthropicSystem(markerRejected?PromptPrefixCache.Mode.OBSERVE_ONLY:cacheMode,
+            instructions,definitions.length()>0);
+        JSONObject body=new JSONObject().put("max_tokens",8192).put("system",system).put("messages",messages);
         if (definitions.length()>0) body.put("tools",definitions);
-        JSONObject response=endpoint.send(body);
+        JSONObject response;
+        try { response=endpoint.send(body); }
+        catch (app.githubble.mobile.network.ApiFailure error) {
+            if (!(system instanceof JSONArray)||!PromptPrefixCache.rejectsAnthropicMarker(error.getStatusCode(),error.getMessage()))
+                throw error;
+            markerRejected=true;
+            response=endpoint.send(body.put("system",instructions));
+        }
         JSONArray content=response.optJSONArray("content"), calls=new JSONArray();
         StringBuilder answer=new StringBuilder();
         if (content!=null) for (int i=0;i<content.length();i++) {
@@ -124,8 +136,7 @@ public final class NativeToolTransport implements ModelTransport {
                 calls.put(call(block.getString("id"),block.getString("name"),input==null?new JSONObject():input));
             }
         }
-        JSONObject usage=response.optJSONObject("usage");
-        return new Turn(answer.toString(),calls,response,usage==null?0:usage.optLong("input_tokens"),usage==null?0:usage.optLong("output_tokens"));
+        return metered(answer.toString(),calls,response,"anthropic");
     }
 
     /** Gemini rejects JSON-Schema keywords outside its OpenAPI subset and empty object schemas. */
@@ -197,8 +208,11 @@ public final class NativeToolTransport implements ModelTransport {
             else if (part.has("text") && !part.optBoolean("thought")) answer.append(part.optString("text"));
         }
         if (calls.length()==0 && answer.length()==0) throw new IllegalStateException("Gemini не вернул ответ"+(first==null?"":" ("+first.optString("finishReason")+")"));
-        JSONObject usage=response.optJSONObject("usageMetadata");
-        return new Turn(answer.toString(),calls,response,usage==null?0:usage.optLong("promptTokenCount"),usage==null?0:usage.optLong("candidatesTokenCount"));
+        return metered(answer.toString(),calls,response,"gemini");
+    }
+    private static Turn metered(String answer,JSONArray calls,JSONObject response,String wire){
+        PromptPrefixCache.Meter m=PromptPrefixCache.response(response,wire);
+        return new Turn(answer,calls,response,m.input==null?0:m.input,m.output==null?0:m.output);
     }
     private static JSONObject call(String id,String name,JSONObject args) throws org.json.JSONException {
         if (id.isEmpty() || name.isEmpty()) throw new IllegalArgumentException("Пустой tool call");

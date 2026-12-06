@@ -1,6 +1,7 @@
 package app.githubble.mobile.ui;
 
 import android.app.Activity;
+import app.githubble.mobile.agent.AgentReplyLanguage;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -33,7 +34,7 @@ public final class QuestionSheet {
         void skip();
     }
 
-    public static SheetDialog create(final Activity host, String question, List<Option> options, final Answer answer) {
+    public static SheetDialog create(final Activity host, String question, List<Option> options, AgentReplyLanguage language, final Answer answer) {
         final float density = host.getResources().getDisplayMetrics().density;
         final SheetDialog[] self = new SheetDialog[1];
         LinearLayout list = new LinearLayout(host);
@@ -41,17 +42,17 @@ public final class QuestionSheet {
         for (int i = 0; i < options.size(); i++) {
             final int index = i;
             Option option = options.get(i);
-            list.addView(card(host, density, option.label, option.description, option.recommended, false, v -> {
+            list.addView(card(host, density, option.label, option.description, option.recommended, false, language, v -> {
                 answer.choose(index);
                 if (self[0] != null) self[0].dismiss();
             }), spacing(density));
         }
-        list.addView(card(host, density, "Свой вариант…", "", false, true, v -> {
+        list.addView(card(host, density, language.text("Свой вариант…","Your own answer…"), "", false, true, language, v -> {
             if (self[0] != null) self[0].dismiss();
             answer.custom();
         }), spacing(density));
-        SheetDialog dialog = new SheetDialog.Builder(host).setTitle("Вопрос агента").setMessage(question).setView(list)
-                .setNegativeButton("Пропустить", (d, w) -> answer.skip()).create();
+        SheetDialog dialog = new SheetDialog.Builder(host).setTitle(language.text("Вопрос агента","Agent question")).setMessage(question).setView(list)
+                .setNegativeButton(language.text("Пропустить","Skip"), (d, w) -> answer.skip()).create();
         self[0] = dialog;
         return dialog;
     }
@@ -63,7 +64,7 @@ public final class QuestionSheet {
     }
 
     private static View card(Activity host, float density, String title, String description, boolean recommended,
-            boolean quiet, View.OnClickListener click) {
+            boolean quiet, AgentReplyLanguage language, View.OnClickListener click) {
         int accent = ConfirmSheet.accent;
         LinearLayout card = new LinearLayout(host);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -80,7 +81,7 @@ public final class QuestionSheet {
         }
         card.setBackground(shape);
         if (recommended) {
-            TextView badge = text(host, "★ Рекомендую", 11, accent, true);
+            TextView badge = text(host, language.text("★ Рекомендую","★ Recommended"), 11, accent, true);
             card.addView(badge);
         }
         TextView head = text(host, title, 15, quiet ? accent : ConfirmSheet.text, true);

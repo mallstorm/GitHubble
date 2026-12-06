@@ -103,14 +103,13 @@ public final class EndpointProbe {
     public static String normalize(String typed) {
         String value = typed == null ? "" : typed.trim();
         if (value.isEmpty() || value.indexOf(' ') >= 0) return "";
-        if (!value.contains("://")) value = (looksLocal(value) ? "http://" : "https://") + value;
+        if (!value.contains("://")) value = "https://" + value;
         try {
             URI uri = new URI(value);
             String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
             String host = uri.getHost();
             if (host == null || uri.getUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null) return "";
-            boolean local = looksLocal(host);
-            if (!scheme.equals("https") && !(scheme.equals("http") && local)) return "";
+            if (!NetworkEndpointPolicy.isRemoteAddress(value)) return "";
             String path = uri.getRawPath() == null ? "" : uri.getRawPath();
             boolean stripped = true;
             while (stripped) {
@@ -133,11 +132,6 @@ public final class EndpointProbe {
         String p = path.toLowerCase(Locale.ROOT);
         for (String utility : UTILITY_PATHS) if (p.equals(utility) || p.startsWith(utility + "/")) return true;
         return false;
-    }
-
-    private static boolean looksLocal(String hostOrValue) {
-        String h = hostOrValue.toLowerCase(Locale.ROOT);
-        return h.startsWith("localhost") || h.startsWith("127.") || h.startsWith("[::1]") || h.equals("::1");
     }
 
     static String protocolForPath(String path) {
@@ -167,6 +161,7 @@ public final class EndpointProbe {
         LinkedHashSet<EndpointDirectory.Candidate> out = new LinkedHashSet<>();
         String base = normalize(typed);
         List<EndpointDirectory.Candidate> known = EndpointDirectory.candidates(provider);
+        if (typed != null && !typed.isBlank() && base.isEmpty()) return java.util.Collections.emptyList();
         boolean typedIsKnown = false;
         for (EndpointDirectory.Candidate c : known) if (!base.isEmpty() && originOf(c.base).equals(originOf(base))) typedIsKnown = true;
 
@@ -181,7 +176,6 @@ public final class EndpointProbe {
             }
             for (String suffix : SUFFIXES) out.add(new EndpointDirectory.Candidate(origin + suffix, protocolForPath(suffix)));
             for (String suffix : new String[] {"/v1", ""}) out.add(new EndpointDirectory.Candidate(origin + suffix, EndpointDirectory.ANTHROPIC));
-            if (looksLocal(origin.substring(origin.indexOf("://") + 3))) out.add(new EndpointDirectory.Candidate(origin, EndpointDirectory.OLLAMA));
         }
         if (base.isEmpty() || typedIsKnown) out.addAll(known);
         List<EndpointDirectory.Candidate> list = new ArrayList<>(out);
@@ -191,7 +185,7 @@ public final class EndpointProbe {
     // ------------------------------------------------------------------ classification
 
     static String probeUrl(EndpointDirectory.Candidate c) {
-        return EndpointDirectory.OLLAMA.equals(c.protocol) ? c.base + "/api/tags" : c.base + "/models";
+        return c.base + "/models";
     }
 
     static Map<String, String> headers(EndpointDirectory.Candidate c, String key) {
@@ -204,7 +198,7 @@ public final class EndpointProbe {
             h.put("anthropic-version", "2023-06-01");
         } else if (EndpointDirectory.GEMINI.equals(c.protocol)) {
             h.put("x-goog-api-key", key);
-        } else if (!EndpointDirectory.OLLAMA.equals(c.protocol)) {
+        } else {
             h.put("Authorization", "Bearer " + key);
             if (c.base.contains("azure")) h.put("api-key", key);
         }
@@ -277,7 +271,6 @@ public final class EndpointProbe {
             }
             if (EndpointDirectory.ANTHROPIC.equals(protocol) && !anthropicShape) return null;
             if (EndpointDirectory.GEMINI.equals(protocol) && !trimmed.contains("\"models\"")) return null;
-            if (EndpointDirectory.OLLAMA.equals(protocol) && !trimmed.contains("\"models\"")) return null;
             return ids;
         } catch (JSONException notJson) {
             return null;
@@ -405,10 +398,7 @@ public final class EndpointProbe {
                 body = new JSONObject().put("contents", new JSONArray().put(new JSONObject().put("parts",
                         new JSONArray().put(new JSONObject().put("text", "ping")))))
                         .put("generationConfig", new JSONObject().put("maxOutputTokens", 1)).toString();
-            } else if (EndpointDirectory.OLLAMA.equals(c.protocol)) {
-                url = c.base + "/api/chat";
-                body = new JSONObject().put("model", model).put("stream", false)
-                        .put("messages", new JSONArray().put(new JSONObject().put("role", "user").put("content", "ping"))).toString();
+
             } else {
                 url = c.base + "/chat/completions";
                 body = new JSONObject().put("model", model).put("max_tokens", 1)
