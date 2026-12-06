@@ -3,6 +3,7 @@ package app.githubble.mobile.network
 import android.content.Context
 import app.githubble.mobile.agent.OmniChatConnectionStore
 import app.githubble.mobile.agent.OmniChatChatClient
+import app.githubble.mobile.agent.PromptPrefixCache
 import app.githubble.mobile.data.ProviderEntity
 import app.githubble.mobile.data.MessageEntity
 import kotlinx.coroutines.runBlocking
@@ -44,6 +45,7 @@ class NativeProviderRuntime(context:Context,private val store:OmniChatConnection
     }
     @JvmOverloads fun complete(p:String,model:String,raw:String,owner:String,history:JSONArray,instructions:String,mime:String?=null,image:ByteArray?=null,onText:java.util.function.Consumer<String>?=null):String{
         var inputTokens=0L;var outputTokens=0L;var reported=false
+        var cacheRead: Long?=null;var cacheWrite: Long?=null
         val response=runBlocking{
         val turns=mutableListOf<MessageEntity>()
         var attachment:LocalAttachment?=null
@@ -71,6 +73,7 @@ class NativeProviderRuntime(context:Context,private val store:OmniChatConnection
                 inputTokens=(u.inputTokens?:0).toLong()
                 outputTokens=(u.outputTokens?:0).toLong()
                 reported=u.inputTokens!=null||u.outputTokens!=null
+                cacheRead=u.cacheReadTokens;cacheWrite=u.cacheWriteTokens
             }
             return try{
                 gateway.stream(active,key,turns,text,usage)
@@ -96,7 +99,7 @@ class NativeProviderRuntime(context:Context,private val store:OmniChatConnection
             val fresh=NativeSubscriptionRuntime.current(p,raw,store,true);attempt(fresh.toString())
         }finally{attachment?.let{File(it.path).delete()}}
         }
-        OmniChatChatClient.reportUsage(inputTokens,outputTokens,reported)
+        OmniChatChatClient.reportUsage(inputTokens,outputTokens,reported,cacheRead,cacheWrite)
         return response
     }
     /** Wire protocol on which native tool calling may be attempted for this connection, or null. */
@@ -120,6 +123,9 @@ class NativeProviderRuntime(context:Context,private val store:OmniChatConnection
     fun setToolCapability(key:String,supported:Boolean){
         toolCache.edit().putString(key,if(supported)"1" else "0:"+System.currentTimeMillis()).apply()
     }
+    fun promptCacheMode(p:String,model:String,raw:String,owner:String,wire:String):PromptPrefixCache.Mode =
+        try { PromptPrefixCache.mode(p,provider(p,model,raw,owner,"").first.baseUrl,wire,model) }
+        catch (_:Exception){ PromptPrefixCache.Mode.OBSERVE_ONLY }
     /** Identifies the exact endpoint/model/protocol for capability caching. */
     fun toolKey(p:String,model:String,raw:String,owner:String,wire:String):String=
         listOf(p,model,provider(p,model,raw,owner,"").first.baseUrl,wire).joinToString("|")

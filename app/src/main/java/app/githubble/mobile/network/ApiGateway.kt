@@ -41,7 +41,8 @@ import java.util.TimeZone
 
 
 /** Null means API did not report an exact token count. */
-data class UsageSnapshot(val inputTokens: Long?, val outputTokens: Long?)
+data class UsageSnapshot(val inputTokens: Long?, val outputTokens: Long?,
+                         val cacheReadTokens: Long? = null, val cacheWriteTokens: Long? = null)
 data class CloudflareAccount(val id: String, val name: String)
 
 /** HTTP transport and wire-protocol adapters. Never follows redirects carrying user API keys. */
@@ -774,8 +775,7 @@ class ApiGateway(private val context: Context) {
         val output = StringBuilder()
         var done = false
         var completionFinished = false
-        var inputTokens: Long? = null
-        var outputTokens: Long? = null
+        val cacheMeter = app.githubble.mobile.agent.PromptPrefixCache.StreamMeter(protocol)
         suspend fun handle(payload: String) {
             if (payload == "[DONE]") { done = true; return }
             val event = try { JSONObject(payload) } catch (_: Exception) { return }
@@ -788,9 +788,7 @@ class ApiGateway(private val context: Context) {
                 ANTHROPIC -> event.optJSONObject("message")?.optJSONObject("usage") ?: event.optJSONObject("usage")
                 else -> event.optJSONObject("usage")
             }
-            fun count(vararg keys: String): Long? = usage?.let { u -> keys.firstOrNull { u.has(it) && !u.isNull(it) }?.let { u.optLong(it) } }
-            count("prompt_tokens", "input_tokens", "promptTokenCount")?.let { inputTokens = it }
-            count("completion_tokens", "output_tokens", "candidatesTokenCount")?.let { outputTokens = it }
+            cacheMeter.observe(usage)
             val addition = when (protocol) {
                 CHAT -> {
                     val choice = event.optJSONArray("choices")?.optJSONObject(0)
@@ -837,7 +835,8 @@ class ApiGateway(private val context: Context) {
         }
         if (!done && !(protocol == CHAT && completionFinished)) throw ApiFailure("Соединение оборвалось до окончания генерации")
         if (output.isEmpty()) throw ApiFailure("Модель не вернула текстовый ответ")
-        onUsage(UsageSnapshot(inputTokens, outputTokens))
+        val totals = cacheMeter.snapshot()
+        onUsage(UsageSnapshot(totals.input, totals.output, totals.cacheRead, totals.cacheWrite))
         output.toString()
     }
 

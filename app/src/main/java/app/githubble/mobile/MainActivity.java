@@ -2546,8 +2546,10 @@ public class MainActivity extends Activity {
     }
 
     private void agentSend(String expected, String rawMessage, AgentBuildRepairTicket repair) {
-        final String message=repair==null?expandSkillCommand(rawMessage):rawMessage;
-        final boolean agentMode=true;
+        final boolean exactText=repair==null&&app.githubble.mobile.agent.AgentExactTextCache.matches(rawMessage);
+        final String message=exactText?app.githubble.mobile.agent.AgentExactTextCache.query(rawMessage):repair==null?expandSkillCommand(rawMessage):rawMessage;
+        if(exactText&&message.isEmpty()){toast("Формат: /cache короткий самостоятельный вопрос без ключей и команд");return;}
+        final boolean agentMode=!exactText;
         if (!expected.equals(accountStore.activeCacheKey())) { toast("Аккаунт проекта изменился"); return; }
         if(aiRequestsInFlight.contains(expected)){toast("Предыдущий запрос ещё выполняется");return;}
         final String activeChat = agentProjects.activeConversation(expected);
@@ -2564,14 +2566,18 @@ public class MainActivity extends Activity {
             pendingAgentImageUri=null;pendingAgentImageOwner="";pendingAgentImageThread="";
         }
         // Resolve inventory follow-ups from the previous user turn before appending the new message.
-        final String repositoryQuery=repair==null&&imageUri==null?
+        final String repositoryQuery=!exactText&&repair==null&&imageUri==null?
             app.githubble.mobile.agent.DirectAnswers.repositoryQuery(message,agentProjects.messages(expected,activeChat)):null;
         String savedLanguageGoal="";
         try { savedLanguageGoal=agentProjects.tasks.get(expected,activeChat).optString("goal"); }
         catch(IllegalArgumentException notYetTask) { /* Plain chat */ }
         final String languageRepository=agentProjects.projectForChat(expected,activeChat).repository;
+        if(exactText&&(imageUri!=null||!selectedProjectId.isEmpty()||!languageRepository.isEmpty()
+                    ||!agentProjects.projectForChat(expected,activeChat).workspaceId.isEmpty())){
+                toast("Кэш ответов доступен только в чате без проекта и вложений");return;
+        }
         final app.githubble.mobile.agent.AgentReplyLanguage replyLanguage=app.githubble.mobile.agent.AgentReplyLanguage.choose(
-            rawMessage,agentProjects.messages(expected,activeChat),savedLanguageGoal,
+            exactText?message:rawMessage,agentProjects.messages(expected,activeChat),savedLanguageGoal,
             app.githubble.mobile.agent.IntentRouter.classify(rawMessage)==app.githubble.mobile.agent.IntentRouter.Kind.CONTINUE,languageRepository);
         agentProjects.appendToConversation(expected, activeChat, "user", message);
         if(repair==null&&imageUri==null&&app.githubble.mobile.agent.AgentReplyLanguage.mentionsCurrentRepository(rawMessage,languageRepository)){
@@ -2606,7 +2612,7 @@ public class MainActivity extends Activity {
             },null);
             aiActiveFutures.put(expected,future);app.githubble.mobile.agent.AgentUiSession.WORKERS.execute(future);return;
         }
-        if(repair==null&&mayWrite){
+        if(!exactText&&repair==null&&mayWrite){
         // Natural language and slash import requests belong to the same agent loop.
         // Mentioning Workspace (including a prohibition) must never open an import picker.
         AgentProjectStore.Project p = agentProjects.project(expected);
@@ -2642,9 +2648,9 @@ public class MainActivity extends Activity {
             final String model = aiConnections.model(expected, provider);
             final String credential = aiConnections.credential(expected, provider);
             final AgentProjectStore.Project activeProject = agentProjects.project(expected);
-            final boolean allowGithub=repair==null&&projectAccess&&!"guest".equals(expected)&&isSignedIn()
+            final boolean allowGithub=!exactText&&repair==null&&projectAccess&&!"guest".equals(expected)&&isSignedIn()
                 &&agentSourceAllowed(expected,provider,"github");
-            final boolean allowFiles=repair==null&&projectAccess&&agentSourceAllowed(expected,provider,"workspace");
+            final boolean allowFiles=!exactText&&repair==null&&projectAccess&&agentSourceAllowed(expected,provider,"workspace");
             final String connection=agentSourceIdentity(expected,provider);
             if(repair==null&&app.githubble.mobile.agent.IntentRouter.classify(message)==app.githubble.mobile.agent.IntentRouter.Kind.CONTINUE
                &&!allowGithub&&!allowFiles&&(!selectedProjectId.isEmpty()||!activeProject.repository.isEmpty()||!activeProject.workspaceId.isEmpty())){
@@ -2656,7 +2662,7 @@ public class MainActivity extends Activity {
                 return;
             }
             // Only turns tagged here for the same connection; no earlier tools, code or privileged context.
-            final boolean plainChat=repair==null&&imageUri==null&&!allowGithub&&!allowFiles;
+            final boolean plainChat=!exactText&&repair==null&&imageUri==null&&!allowGithub&&!allowFiles;
             final String plainRoute=plainChat?app.githubble.mobile.agent.PlainChatHistory.route(connection):"";
             final JSONArray snapshot=allowGithub&&allowFiles?agentProjects.messages(expected,activeChat):
                 plainChat?agentProjects.plainChatContext(expected,activeChat,message,plainRoute):
@@ -2709,7 +2715,16 @@ public class MainActivity extends Activity {
                             "Для работы с ними укажи настройки доступа в Hubble Agent.";
                     }
                     String response;
-                    if(toolMode){
+                    final app.githubble.mobile.agent.AgentExactTextCache exact=app.githubble.mobile.agent.AgentExactTextCache.SHARED;
+                    final boolean cacheEligible=exactText&&credential!=null&&!credential.isBlank()
+                        &&(!OmniChatConnectionStore.poolable(provider)||!aiConnections.pool().hasSlots(expected,provider))
+                        &&(!OAuthSubscriptions.supports(provider)||aiConnections.sessionCount(expected,provider)<=1);
+                    final String localKey=cacheEligible?app.githubble.mobile.agent.AgentExactTextCache.key(expected,activeChat,
+                        connection,model,credential,replyLanguage.instruction()+context+app.githubble.mobile.agent.AgentInstructions.userRules(),message):"";
+                    final String replay=cacheEligible?exact.find(localKey):null;
+                    if(replay!=null)response=replay+replyLanguage.text("\n\n*Из кэша этого чата. Новый запрос к модели не отправлялся.*",
+                        "\n\n*Reused from this chat. No new model request was sent.*");
+                    else if(toolMode){
                         app.githubble.mobile.agent.NativeAgentToolHost tools=new app.githubble.mobile.agent.NativeAgentToolHost(
                             this,aiGithub,new AgentGitWorkspace(accountStore,secureStore),agentWorkspaces,
                             agentProjects,expected,activeChat,activeProject,allowGithub,allowFiles,planning,
@@ -2747,7 +2762,7 @@ public class MainActivity extends Activity {
                             replyLanguage.instruction()+"\n"+context,allowGithub?activeProject.repository:"");
                         aiUsage.record(expected,provider,model,OmniChatChatClient.takeUsage());
                     }
-                    if(!toolMode&&replyLanguage.wrongOutput(response)){
+                    if(replay==null&&!toolMode&&replyLanguage.wrongOutput(response)){
                         // Retry only the response text with the same provider; never re-run the task or attach project context.
                         scopeGuard.run();
                         try {
@@ -2765,6 +2780,10 @@ public class MainActivity extends Activity {
                     }
                     if (java.util.Objects.equals(aiRequestTickets.get(expected), ticket)
                             && !aiCanceledRequests.contains(expected)){
+                        if(replay!=null){scopeGuard.run();aiUsage.recordLocalReplay(expected,provider);}
+                        if(cacheEligible&&replay==null&&response!=null&&!response.equals(replyLanguage.unavailable())){
+                            scopeGuard.run();exact.store(localKey,response);
+                        }
                         if(plainChat)agentProjects.appendPlainChatReply(expected,activeChat,response,plainRoute);
                         else agentProjects.appendToConversation(expected,activeChat,"agent",response);
                         if(run.active())run.finish("succeeded","Ответ получен · результат ожидает проверки");
@@ -10802,12 +10821,18 @@ public class MainActivity extends Activity {
                 "Запросов: "+usage.optLong("calls",0)+
                 " · с отчётом токенов: "+usage.optLong("metered_calls",0)+
                 " · вход: "+usage.optLong("input_tokens",0)+
-                " · выход: "+usage.optLong("output_tokens",0));
+                " · выход: "+usage.optLong("output_tokens",0)+
+                "\nПрефикс AI: чтение "+(usage.optLong("cache_read_reported_calls")==0?"не сообщено":usage.optLong("cache_read_tokens")+" ток.")+
+                " · запись "+(usage.optLong("cache_write_reported_calls")==0?"не сообщена":usage.optLong("cache_write_tokens")+" ток.")+
+                " · попаданий: "+usage.optLong("cache_hits",0)+
+                "\nЛокальные повторы без запроса: "+usage.optLong("local_replays",0));
         }
         if(!found)settingsRow("Нет подключений","Подключите модель в Hubble Agent");
         TextView note=text("Это локальная статистика, а не остаток баланса, лимит подписки или сумма к оплате. "+
-            "Токены отображаются лишь тогда, когда провайдер вернул usage. "+
-            "Остатки тарифных квот будут добавляться только через подтверждённые официальные методы провайдеров.",12,false);
+            "Токены отображаются лишь тогда, когда провайдер вернул usage. Кэш префикса не повторяет старые ответы. "+
+            "Прочитанные токены могут тарифицироваться отдельно; это не подтверждает экономию в рублях. "+
+            "Для короткого самостоятельного вопроса в пустом чате без проекта: /cache <вопрос>. "+
+            "Локальный повтор действует до 5 минут и не запускает инструменты.",12,false);
         note.setTextColor(MUTED);card(note);
     }
 
