@@ -28,7 +28,9 @@ public final class GitHubReadLoop {
     };
     private static final Pattern VALID_LOOKUP_NAME=Pattern.compile(LOOKUP_NAME);
     private static final Pattern VALID_FULL_NAME=Pattern.compile("[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100}");
-    private static final Pattern INVENTORY_NOUN=Pattern.compile("(?iU)\\b(?:репозитор(?:ии|иев|иям|иях|иями)|repositories|repos)\\b");
+    // Android ICU cannot parse the JVM's inline UNICODE_CHARACTER_CLASS flag (?U).
+    private static final Pattern INVENTORY_NOUN=Pattern.compile(
+        "(?i)(?<![\\p{L}\\p{M}\\p{N}_])(?:репозитор(?:ии|иев|иям|иях|иями)|repositories|repos)(?![\\p{L}\\p{M}\\p{N}_])");
 
     /** Anchored grammar: a plain visibility check, not code inspection, build, or a multi-action task. */
     public static String repositoryTarget(String question){

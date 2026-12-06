@@ -39,6 +39,7 @@ public final class AgentChatUiInstrumentation extends Instrumentation {
       if (!new app.githubble.mobile.security.SecureStore(getTargetContext())
           .get("github_token")
           .isEmpty()) throw new AssertionError("Clean test profile required");
+      verifyRepositoryQuestionDispatch();
       storage(); // Creates the legacy v3 archive fixture before any test opens its v4 database.
       UnifiedAgentUiChecks.run(getTargetContext());
       File directory = getTargetContext().getExternalFilesDir("agent-ui");
@@ -442,6 +443,21 @@ public final class AgentChatUiInstrumentation extends Instrumentation {
           }
         });
     if (failure.get() != null) throw new AssertionError(failure.get());
+  }
+
+  /** Exercise the actual pre-send classifier on Android ICU, not only on a host JVM. */
+  private static void verifyRepositoryQuestionDispatch() {
+    String cotton = "Репозиторий Cotton видишь?";
+    check(cotton.equals(DirectAnswers.repositoryQuery(cotton, new JSONArray())),
+        "Exact Android repository lookup did not route");
+    check(DirectAnswers.isRepositoryLookup(cotton), "Exact lookup fell back to inventory");
+    check(DirectAnswers.handles("Сколько репозиториев видно?"),
+        "Android classifier did not recognise Russian inventory");
+    check(!DirectAnswers.isRepositoryLookup("Покажи все репозитории"),
+        "Inventory was incorrectly classified as a single repo");
+    check(DirectAnswers.repositoryQuery("Привет", new JSONArray()) == null,
+        "Ordinary chat was intercepted by GitHub lookup");
+    android.util.Log.i("GitHubbleAgent", "PASS: Android ICU repository lookup and ordinary chat");
   }
 
   private static void check(boolean condition, String message) {
