@@ -69,7 +69,7 @@ public final class BottomNavigationBar {
             symbol.setBackground(pill);
             cell.addView(symbol,new LinearLayout.LayoutParams(dp(activity,48),dp(activity,32)));
             TextView label=new TextView(activity);
-            label.setText(DESTINATIONS[index]);
+            label.setText(app.githubble.mobile.locale.InterfaceLocales.text(DESTINATIONS[index]));
             label.setTextSize(activity.getResources().getConfiguration().fontScale>=1.25f?11:12);
             label.setTextColor(selected?accent:muted);
             label.setTypeface(null,selected?Typeface.BOLD:Typeface.NORMAL);

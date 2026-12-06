@@ -551,7 +551,7 @@ public final class SettingsScreen {
 
     private TextView label(String value, int sp, int color, boolean bold) {
         TextView text = new TextView(activity);
-        text.setText(value);
+        text.setText(app.githubble.mobile.locale.InterfaceLocales.text(value));
         text.setTextSize(sp);
         text.setTextColor(color);
         if (bold) text.setTypeface(Typeface.DEFAULT_BOLD);

@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "locales": [
+    {
+      "locale": "ar",
+      "bytes": 4665,
+      "sha256": "96e1979505d0f71f6bd9cda89b9e58e31ebdae60f2b05d2bd03cbf0d9e48d88b"
+    },
+    {
+      "locale": "az",
+      "bytes": 4139,
+      "sha256": "a2c1823698ac20e21bc2fd4019728f8cc9ff45c62afeaa9b973d63bdccee6354"
+    },
+    {
+      "locale": "de",
+      "bytes": 4198,
+      "sha256": "f1da41f4c1bd7268a55aa03583377d444f1e4f5d0338eed04c255a2357540954"
+    },
+    {
+      "locale": "en-GB",
+      "bytes": 3949,
+      "sha256": "39a419b09d6926117a5b95f007365795456cfece59db00148bc2ed59af284256"
+    },
+    {
+      "locale": "es",
+      "bytes": 4161,
+      "sha256": "ebe2abb607b43e17c1c5b0a265f387a7c9bf6f08a5ce72b1987e54179144965e"
+    },
+    {
+      "locale": "fr",
+      "bytes": 4239,
+      "sha256": "806f51b0cffc2e2ca3b4f00494f831005581efdab094f4f242c82e7a379008c0"
+    },
+    {
+      "locale": "hi",
+      "bytes": 5774,
+      "sha256": "1440d425518404046d213ba63e79b02ba94442bd722aa0c057fabacc00d282d1"
+    },
+    {
+      "locale": "id",
+      "bytes": 3973,
+      "sha256": "e6e0ad8d0a035b4afdcd1ccf13fcba7c549d9362eed8ac8e64a02c0cab0c37c5"
+    },
+    {
+      "locale": "it",
+      "bytes": 4084,
+      "sha256": "c292ad6b0963167d3fedaebc54ae4a0c10015bcbbb2190a32ac6928abb8f8e9e"
+    },
+    {
+      "locale": "ja",
+      "bytes": 4609,
+      "sha256": "1c10e55fd5b655b68cb5d498acb03c18efddc9ce6064a5ae361e92a37d4fdb70"
+    },
+    {
+      "locale": "ko",
+      "bytes": 4232,
+      "sha256": "5659662ba78635cfc75881294a9a5b5641e33e59c9f826aeeab25ce2b3a7bf3e"
+    },
+    {
+      "locale": "pl",
+      "bytes": 4112,
+      "sha256": "7fe99e245570d0197bcf91d65b23af6e13540add2abe6b4795244ba8bd34a5d3"
+    },
+    {
+      "locale": "pt-BR",
+      "bytes": 4068,
+      "sha256": "cdb80134523016574b4b0035326cdab3f4a6c29b1741ad1743caa83ea07c164b"
+    },
+    {
+      "locale": "tr",
+      "bytes": 3962,
+      "sha256": "c2c96e7a8e52bcb133843b33cd5c1d6982642589a0f23b0c0b04d840f7987097"
+    },
+    {
+      "locale": "uk",
+      "bytes": 5070,
+      "sha256": "fe3b438146140ea28b22fb66d1a151c58725be6476a4c8f56df7623a34b65875"
+    },
+    {
+      "locale": "vi",
+      "bytes": 4496,
+      "sha256": "8156cf4c43cd3d21073e12f210ce09d770553d38b07417368ba6d6402940b525"
+    },
+    {
+      "locale": "zh-Hans",
+      "bytes": 3863,
+      "sha256": "f127079485537dd604d3980e7ffec4855613ea67ccaefef0ec3d46f122349a92"
+    },
+    {
+      "locale": "zh-Hant",
+      "bytes": 3941,
+      "sha256": "0cf45814067213c901b25b329c45a199543cdee10782351fc933ffd3d238e4fd"
+    }
+  ]
+}

@@ -313,6 +313,8 @@ public class MainActivity extends Activity {
     private String pendingAgentImageOwner="",pendingAgentImageThread="";
     private String selectingAgentImageOwner="",selectingAgentImageThread="";
     private boolean selectingAgentImageOcr=false;
+    private app.githubble.mobile.locale.InterfaceLocales interfaceLocales;
+    private app.githubble.mobile.locale.LocaleChooser localeChooser;
 
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(app.githubble.mobile.ui.DisplayScale.wrap(base,app.githubble.mobile.ui.DisplayScale.stored(base)));
@@ -328,6 +330,9 @@ public class MainActivity extends Activity {
                     this::goBack);
         }
         prefs = getSharedPreferences("githubble", MODE_PRIVATE);
+        interfaceLocales = new app.githubble.mobile.locale.InterfaceLocales(this);
+        localeChooser = new app.githubble.mobile.locale.LocaleChooser(this, interfaceLocales, io,
+                this::rerenderSettings);
         if(b!=null){pendingAgentTextAccount=b.getString("agent_text_account","");
             pendingAgentTextConversation=b.getString("agent_text_conversation","");
             String camera=b.getString("agent_camera_uri","");agentCameraUri=camera.isEmpty()?null:Uri.parse(camera);
@@ -647,7 +652,7 @@ public class MainActivity extends Activity {
         TextView logo = text("GitHubble", 20, true);
         logo.setPadding(0, 0, 0, 0);
         logo.setSingleLine(true);logo.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        TextView page = text(("Главная".equals(title) || "Репозитории".equals(title) || "Активность".equals(title)) ? "Ваш GitHub всегда рядом" : title, 13, false);
+        TextView page = text(("Главная".equals(title) || "Репозитории".equals(title) || "Активность".equals(title)) ? "Ваш GitHub всегда рядом" : uiText(title), 13, false);
         page.setTextColor(MUTED);
         page.setPadding(0, 0, 0, 0);
         page.setMaxLines(2);page.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -719,7 +724,7 @@ public class MainActivity extends Activity {
 
     private ImageView iconButton(int iconRes, String description) {
         ImageView v = imageIcon(iconRes, BLUE, 24);
-        v.setContentDescription(description);
+        v.setContentDescription(uiText(description));
         v.setBackground(round(Color.TRANSPARENT, 18, Color.TRANSPARENT, 0));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(50), dp(50));
         p.setMargins(dp(2),0,dp(2),0);
@@ -750,7 +755,12 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    private static String uiText(String key) {
+        return app.githubble.mobile.locale.InterfaceLocales.text(key);
+    }
+
     Button button(String s) {
+        s = uiText(s);
         Button b = new Button(this);
         b.setText(s); b.setAllCaps(false); b.setTextSize(14); b.setTextColor(Color.WHITE);
         if (repoAccent != 0) {
@@ -8111,7 +8121,7 @@ public class MainActivity extends Activity {
         if(!isSignedIn()){
             LinearLayout guest=new LinearLayout(this);guest.setOrientation(LinearLayout.VERTICAL);guest.setGravity(Gravity.CENTER);
             ImageView avatar=createProfileAvatar(dp(86));guest.addView(avatar,new LinearLayout.LayoutParams(dp(86),dp(86)));
-            TextView name=text("Гостевой режим",22,true);name.setGravity(Gravity.CENTER);guest.addView(name);
+            TextView name=text(uiText("Гостевой режим"),22,true);name.setGravity(Gravity.CENTER);guest.addView(name);
             TextView note=text("Публичный поиск доступен без входа. Подключите GitHub, чтобы загрузить личный профиль и приватные данные, разрешённые GiHubble.",13,false);note.setTextColor(MUTED);note.setGravity(Gravity.CENTER);guest.addView(note);card(guest);
             Button login=button("Войти через GitHub · Device Flow");login.setOnClickListener(v->startSmartLogin());content.addView(login,new LinearLayout.LayoutParams(-1,dp(52)));
             Button register=button("Создать аккаунт GitHub");register.setTextColor(GREEN);register.setBackground(round(CARD,14,GREEN,1));register.setOnClickListener(v->startGitHubRegistration());
@@ -8123,7 +8133,7 @@ public class MainActivity extends Activity {
         if(profile.length()==0){
             LinearLayout loading=new LinearLayout(this);loading.setOrientation(LinearLayout.VERTICAL);loading.setGravity(Gravity.CENTER);
             ImageView avatar=createProfileAvatar(dp(86));loading.addView(avatar,new LinearLayout.LayoutParams(dp(86),dp(86)));
-            TextView title=text("GitHub подключён",21,true);title.setGravity(Gravity.CENTER);loading.addView(title);
+            TextView title=text(uiText("GitHub подключён"),21,true);title.setGravity(Gravity.CENTER);loading.addView(title);
             TextView note=text("Загружаем сведения личного профиля…",13,false);note.setTextColor(MUTED);note.setGravity(Gravity.CENTER);loading.addView(note);card(loading);
         }else renderProfileContent(profile);
         if(refresh)refreshProfileData(false);
@@ -10093,6 +10103,15 @@ public class MainActivity extends Activity {
 
     private List<SettingsScreen.Section> settingsInterfaceSections(){
         List<SettingsScreen.Section> sections=new ArrayList<>();
+        SettingsScreen.Section language=new SettingsScreen.Section("Язык приложения");
+        language.add(SettingsScreen.Item.action(R.drawable.ic_globe,"Язык приложения",
+                interfaceLocales.activeName(),"язык language locale перевод корейский японский",
+                localeChooser::open));
+        language.add(SettingsScreen.Item.action(R.drawable.ic_repository,"Каталог переводов",
+                "mallstorm/GitHubble · locales","переводы github locales",
+                localeChooser::source));
+        language.note("Перевод интерфейса не меняет язык ответов агента");
+        sections.add(language);
         SettingsScreen.Section look=new SettingsScreen.Section("Оформление");
         look.add(SettingsScreen.Item.action(R.drawable.ic_tools,"Тема оформления",
                 themeDisplayName()+" · меняет и иконку приложения",
@@ -10139,7 +10158,7 @@ public class MainActivity extends Activity {
         final int steps=(app.githubble.mobile.ui.DisplayScale.MAX-app.githubble.mobile.ui.DisplayScale.MIN)/app.githubble.mobile.ui.DisplayScale.STEP;
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
         LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title=text("Размер отображения",16,true);head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        TextView title=text(uiText("Размер отображения"),16,true);head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         TextView value=text(current+"%",16,true);value.setTextColor(GREEN);head.addView(value);box.addView(head);
         TextView hint=text("Меняет размер всего интерфейса: текста, карточек и отступов. 100% — стандартный вид.",12,false);hint.setTextColor(MUTED);box.addView(hint);
         SeekBar bar=new SeekBar(this);bar.setMax(steps);bar.setProgress((current-app.githubble.mobile.ui.DisplayScale.MIN)/app.githubble.mobile.ui.DisplayScale.STEP);

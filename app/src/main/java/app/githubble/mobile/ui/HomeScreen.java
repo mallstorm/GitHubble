@@ -686,7 +686,7 @@ public final class HomeScreen {
         root.setBackground(bg);
 
         TextView title = new TextView(activity);
-        title.setText("Все разделы");
+        title.setText(app.githubble.mobile.locale.InterfaceLocales.text("Все разделы"));
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(palette.text);
@@ -722,7 +722,7 @@ public final class HomeScreen {
         };
         for (Object[] group : groups) {
             TextView heading = new TextView(activity);
-            heading.setText((String) group[0]);
+            heading.setText(app.githubble.mobile.locale.InterfaceLocales.text((String) group[0]));
             heading.setTextSize(12);
             heading.setTypeface(Typeface.DEFAULT_BOLD);
             heading.setTextColor(palette.muted);
@@ -752,7 +752,7 @@ public final class HomeScreen {
                 icon.setBackground(ib);
                 cell.addView(icon, new LinearLayout.LayoutParams((int) (36 * d), (int) (36 * d)));
                 TextView label = new TextView(activity);
-                label.setText((String) item[0]);
+                label.setText(app.githubble.mobile.locale.InterfaceLocales.text((String) item[0]));
                 label.setTextSize(13);
                 label.setTypeface(Typeface.DEFAULT_BOLD);
                 label.setTextColor(palette.text);
@@ -817,7 +817,7 @@ public final class HomeScreen {
 
     private TextView text(String value,int size,boolean bold) {
         TextView v=new TextView(activity);
-        v.setText(value);
+        v.setText(app.githubble.mobile.locale.InterfaceLocales.text(value));
         v.setTextSize(size);
         v.setTextColor(palette.text);
         if(bold)v.setTypeface(null,android.graphics.Typeface.BOLD);
