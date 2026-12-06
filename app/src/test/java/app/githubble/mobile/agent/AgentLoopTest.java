@@ -88,4 +88,20 @@ public class AgentLoopTest {
         assertEquals("done",new AgentLoop().run(model,broker,s,UnifiedAgentTestSupport.budget(3),"original goal","",history,h->{},i->{}).answer);
         assertEquals(2,calls.get());
     }
+
+    @Test public void wrongLanguageAnswerGetsOneToolFreeTranslation() throws Exception {
+        TaskSession session=new TaskSession("a","p","t",()->{});
+        ToolBroker broker=new ToolBroker(session,d->true,(d,a)->true,(n,a)->{fail("Translation must not invoke a tool");return "";},UnifiedAgentTestSupport.journal());
+        broker.register(UnifiedAgentTestSupport.read());
+        java.util.concurrent.atomic.AtomicInteger calls=new java.util.concurrent.atomic.AtomicInteger();
+        ModelTransport model=(prompt,tools,prior)->{
+            if(calls.incrementAndGet()==1)return new ModelTransport.Turn("Explore a repository or review code",null,null,0,0);
+            assertEquals(0,tools.length());assertEquals(0,prior.length());
+            assertTrue(prompt.contains("Russian"));assertFalse(prompt.contains("DONOTREPEAT_UNTRUSTED_SOURCE"));
+            return new ModelTransport.Turn("Проверить репозиторий или просмотреть код",null,null,0,0);
+        };
+        AgentLoop.Outcome out=new AgentLoop().run(model,broker,session,UnifiedAgentTestSupport.budget(3),
+            "Посмотри проект","DONOTREPEAT_UNTRUSTED_SOURCE",new JSONArray(),h->{},i->{},AgentReplyLanguage.RU);
+        assertEquals("Проверить репозиторий или просмотреть код",out.answer);assertEquals(2,calls.get());
+    }
 }

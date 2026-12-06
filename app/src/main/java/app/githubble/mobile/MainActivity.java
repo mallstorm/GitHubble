@@ -2569,10 +2569,17 @@ public class MainActivity extends Activity {
         String savedLanguageGoal="";
         try { savedLanguageGoal=agentProjects.tasks.get(expected,activeChat).optString("goal"); }
         catch(IllegalArgumentException notYetTask) { /* Plain chat */ }
+        final String languageRepository=agentProjects.projectForChat(expected,activeChat).repository;
         final app.githubble.mobile.agent.AgentReplyLanguage replyLanguage=app.githubble.mobile.agent.AgentReplyLanguage.choose(
             rawMessage,agentProjects.messages(expected,activeChat),savedLanguageGoal,
-            app.githubble.mobile.agent.IntentRouter.classify(rawMessage)==app.githubble.mobile.agent.IntentRouter.Kind.CONTINUE);
+            app.githubble.mobile.agent.IntentRouter.classify(rawMessage)==app.githubble.mobile.agent.IntentRouter.Kind.CONTINUE,languageRepository);
         agentProjects.appendToConversation(expected, activeChat, "user", message);
+        if(repair==null&&imageUri==null&&app.githubble.mobile.agent.AgentReplyLanguage.mentionsCurrentRepository(rawMessage,languageRepository)){
+            agentProjects.appendToConversation(expected,activeChat,"agent",replyLanguage.text(
+                "Репозиторий `"+languageRepository+"` уже выбран. Что с ним сделать?",
+                "The repository `"+languageRepository+"` is already selected. What should I do with it?"));
+            agentRefreshIfCurrent(expected);return;
+        }
         // GitHub data for this direct answer stays in the app, not in the model prompt.
         if(repositoryQuery!=null){
             if("guest".equals(expected)||!isSignedIn()){
@@ -2648,8 +2655,8 @@ public class MainActivity extends Activity {
                     .setNegativeButton("Закрыть",null).show();
                 return;
             }
-            final boolean plainChat=repair==null&&imageUri==null&&!allowGithub&&!allowFiles&&selectedProjectId.isEmpty()
-                &&activeProject.repository.isEmpty()&&activeProject.workspaceId.isEmpty();
+            // Only turns tagged here for the same connection; no earlier tools, code or privileged context.
+            final boolean plainChat=repair==null&&imageUri==null&&!allowGithub&&!allowFiles;
             final String plainRoute=plainChat?app.githubble.mobile.agent.PlainChatHistory.route(connection):"";
             final JSONArray snapshot=allowGithub&&allowFiles?agentProjects.messages(expected,activeChat):
                 plainChat?agentProjects.plainChatContext(expected,activeChat,message,plainRoute):
@@ -2709,8 +2716,8 @@ public class MainActivity extends Activity {
                             ()->agentPermission(expected),scopeGuard,()->agentRefreshIfCurrent(expected)).withRun(run);
                         app.githubble.mobile.agent.AgentExecutionEngine.Completion completion=instructions->{
                             JSONArray prompt=new JSONArray().put(new JSONObject().put("role","user").put("body",instructions));
-                            String result=aiChatClient.completeStreamingForAccount(expected,provider,model,credential,
-                                prompt,"Hubble Unified Agent",allowGithub?activeProject.repository:"",run::preview);
+                            String result=aiChatClient.completeForAccount(expected,provider,model,credential,
+                                prompt,"Hubble Unified Agent",allowGithub?activeProject.repository:"");
                             aiUsage.record(expected,provider,model,OmniChatChatClient.takeUsage());return result;
                         };
                         app.githubble.mobile.agent.ModelTransport transport=aiChatClient.agentTransport(expected,provider,model,credential,completion,usage->aiUsage.record(expected,provider,model,usage));
@@ -2739,6 +2746,22 @@ public class MainActivity extends Activity {
                         response=aiChatClient.completeForAccount(expected,provider,model,credential,snapshot,
                             replyLanguage.instruction()+"\n"+context,allowGithub?activeProject.repository:"");
                         aiUsage.record(expected,provider,model,OmniChatChatClient.takeUsage());
+                    }
+                    if(!toolMode&&replyLanguage.wrongOutput(response)){
+                        // Retry only the response text with the same provider; never re-run the task or attach project context.
+                        scopeGuard.run();
+                        try {
+                            if(response.length()>16000)response=replyLanguage.unavailable();
+                            else {
+                                String fixed=aiChatClient.completeForAccount(expected,provider,model,credential,
+                                    new JSONArray().put(new JSONObject().put("role","user").put("body",replyLanguage.rewritePrompt(response))),"Translation","");
+                                aiUsage.record(expected,provider,model,OmniChatChatClient.takeUsage());
+                                response=fixed==null||fixed.isBlank()||replyLanguage.wrongOutput(fixed)?replyLanguage.unavailable():fixed;
+                            }
+                        } catch(java.util.concurrent.CancellationException stopped){throw stopped;}
+                        catch(InterruptedException stopped){throw stopped;}
+                        catch(Exception unavailable){response=replyLanguage.unavailable();}
+                        scopeGuard.run();
                     }
                     if (java.util.Objects.equals(aiRequestTickets.get(expected), ticket)
                             && !aiCanceledRequests.contains(expected)){

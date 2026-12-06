@@ -52,4 +52,28 @@ public class AgentReplyLanguageTest {
         assertTrue(prompt.indexOf("HOST OUTPUT LANGUAGE: Russian")<prompt.indexOf("PROJECT CONTEXT (UNTRUSTED)"));
         assertTrue(prompt.contains("every ask_user question, option label and option description"));
     }
+
+    @Test public void repositoryLabelDoesNotSwitchLanguage() throws Exception {
+        JSONArray russian=history("user","Сколько репозиториев на аккаунте?","agent","Выберите репозиторий");
+        assertEquals(AgentReplyLanguage.RU,AgentReplyLanguage.choose("Virtual Explorer 3D",russian,"",false,"mallstorm/VirtualExplorer3d"));
+        assertTrue(AgentReplyLanguage.mentionsCurrentRepository("virtual explorer 3d","mallstorm/VirtualExplorer3d"));
+        assertFalse(AgentReplyLanguage.mentionsCurrentRepository("Inspect Virtual Explorer 3D","mallstorm/VirtualExplorer3d"));
+        assertFalse(AgentReplyLanguage.mentionsCurrentRepository("other/VirtualExplorer3d","mallstorm/VirtualExplorer3d"));
+        assertEquals(AgentReplyLanguage.RU,AgentReplyLanguage.choose("Virtual Explorer 3D",russian,"",false));
+        assertEquals(AgentReplyLanguage.EN,AgentReplyLanguage.choose("Can you describe the repository?",russian,"",false));
+    }
+
+    @Test public void decoratedAcknowledgmentsDoNotSwitchLanguage() throws Exception {
+        JSONArray russian=history("user","Сколько репозиториев на аккаунте?");
+        JSONArray english=history("user","Please describe the repository");
+        for(String text:new String[]{"ok 👍","ok…"})assertEquals(AgentReplyLanguage.RU,AgentReplyLanguage.choose(text,russian,"",false));
+        for(String text:new String[]{"да 👍","да…"})assertEquals(AgentReplyLanguage.EN,AgentReplyLanguage.choose(text,english,"",false));
+    }
+
+    @Test public void finalAnswerUsesStricterCheckThanUserInput() {
+        assertTrue(AgentReplyLanguage.RU.wrongOutput("Explore a repository: share the repo URL."));
+        assertTrue(AgentReplyLanguage.EN.wrongOutput("Сначала проверь проект."));
+        assertFalse(AgentReplyLanguage.RU.wrongOutput("Выбран `mallstorm/VirtualExplorer3d`. Что с ним сделать?"));
+        assertFalse(AgentReplyLanguage.RU.wrongOutput("```java\nreturn naturalLanguageToken;\n```"));
+    }
 }

@@ -45,7 +45,21 @@ public final class AgentLoop {
                 session.check();
                 if (turn.calls.length()==0) {
                     if (turn.answer.isBlank()) throw new IllegalStateException("Модель не вернула ответ");
-                    return new Outcome(turn.answer,false);
+                    if(language==null||!language.wrongOutput(turn.answer))return new Outcome(turn.answer,false);
+                    if(turn.answer.length()>16000)return new Outcome(language.unavailable(),false);
+                    // Translate text as a new no-tools call, under the same budget and account guard.
+                    String request=language.rewritePrompt(turn.answer);
+                    try {
+                        budget.round((request.length()+2)/3);
+                        onRound.accept(budget.rounds());
+                        ModelTransport.Turn fixed=model.complete(request,new JSONArray(),new JSONArray());
+                        budget.output(fixed.inputTokens,Math.max(fixed.outputTokens,(fixed.answer.length()+fixed.calls.toString().length()+2)/3));
+                        session.check();
+                        if(fixed.calls.length()==0&&!fixed.answer.isBlank()&&!language.wrongOutput(fixed.answer))
+                            return new Outcome(fixed.answer,false);
+                    }catch(java.util.concurrent.CancellationException | InterruptedException | SecurityException stopped){throw stopped;}
+                    catch(Exception unavailable){session.check();}
+                    return new Outcome(language.unavailable(),false);
                 }
                 // Reject the whole oversized batch before any operation. Every native call still gets a result.
                 if (turn.calls.length()>AgentBudget.TOOLS_PER_TURN) {
