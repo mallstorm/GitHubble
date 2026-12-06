@@ -2566,6 +2566,12 @@ public class MainActivity extends Activity {
         // Resolve inventory follow-ups from the previous user turn before appending the new message.
         final String repositoryQuery=repair==null&&imageUri==null?
             app.githubble.mobile.agent.DirectAnswers.repositoryQuery(message,agentProjects.messages(expected,activeChat)):null;
+        String savedLanguageGoal="";
+        try { savedLanguageGoal=agentProjects.tasks.get(expected,activeChat).optString("goal"); }
+        catch(IllegalArgumentException notYetTask) { /* Plain chat */ }
+        final app.githubble.mobile.agent.AgentReplyLanguage replyLanguage=app.githubble.mobile.agent.AgentReplyLanguage.choose(
+            rawMessage,agentProjects.messages(expected,activeChat),savedLanguageGoal,
+            app.githubble.mobile.agent.IntentRouter.classify(rawMessage)==app.githubble.mobile.agent.IntentRouter.Kind.CONTINUE);
         agentProjects.appendToConversation(expected, activeChat, "user", message);
         // GitHub data for this direct answer stays in the app, not in the model prompt.
         if(repositoryQuery!=null){
@@ -2709,9 +2715,9 @@ public class MainActivity extends Activity {
                         };
                         app.githubble.mobile.agent.ModelTransport transport=aiChatClient.agentTransport(expected,provider,model,credential,completion,usage->aiUsage.record(expected,provider,model,usage));
                         app.githubble.mobile.agent.AgentLoop.Outcome outcome=agentController.execute(expected,activeChat,message,context,transport,tools,
-                            allowGithub,allowFiles,connection,scopeGuard,run);
+                            allowGithub,allowFiles,connection,scopeGuard,run,replyLanguage);
                         response=outcome.answer;
-                        if(outcome.budgetExhausted)response+="\n\n[Продолжить](githubble-action://continue)";
+                        if(outcome.budgetExhausted)response+=replyLanguage.text("\n\n[Продолжить](githubble-action://continue)","\n\n[Continue](githubble-action://continue)");
                         if(prefs.getBoolean("ai_subagent_"+expected,false)&&response!=null&&!response.trim().isEmpty()
                             &&app.githubble.mobile.agent.IntentRouter.changesRepository(message)){
                             scopeGuard.run();
@@ -2720,18 +2726,18 @@ public class MainActivity extends Activity {
                                 String reply=aiChatClient.completeForAccount(expected,provider,model,credential,
                                     new JSONArray().put(new JSONObject().put("role","user").put("body",prompt)),"Hubble agent and reviewer subagent","");
                                 aiUsage.record(expected,provider,model,OmniChatChatClient.takeUsage());return reply;
-                            },message,context,response,2);
+                            },message,replyLanguage.instruction()+"\n"+context,response,2);
                         }
                     }else if(imageUri!=null){
                         scopeGuard.run();
                         String mime=getContentResolver().getType(imageUri);
                         response=aiChatClient.completeWithImageForAccount(expected,provider,model,credential,snapshot,
-                            context,allowGithub?activeProject.repository:"",mime,agentReadImage(imageUri));
+                            replyLanguage.instruction()+"\n"+context,allowGithub?activeProject.repository:"",mime,agentReadImage(imageUri));
                         aiUsage.record(expected,provider,model,OmniChatChatClient.takeUsage());
                     }else {
                         scopeGuard.run();
                         response=aiChatClient.completeForAccount(expected,provider,model,credential,snapshot,
-                            context,allowGithub?activeProject.repository:"");
+                            replyLanguage.instruction()+"\n"+context,allowGithub?activeProject.repository:"");
                         aiUsage.record(expected,provider,model,OmniChatChatClient.takeUsage());
                     }
                     if (java.util.Objects.equals(aiRequestTickets.get(expected), ticket)

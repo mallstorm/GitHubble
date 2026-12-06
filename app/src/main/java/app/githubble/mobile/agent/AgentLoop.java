@@ -13,7 +13,12 @@ public final class AgentLoop {
     public interface Checkpoint { void save(JSONArray history); }
     public Outcome run(ModelTransport model, ToolBroker broker, TaskSession session, AgentBudget budget,
             String task, String context, JSONArray restored, Checkpoint checkpoint, java.util.function.IntConsumer onRound) throws Exception {
-        String base=AgentContextBuilder.build(task,context);
+        return run(model,broker,session,budget,task,context,restored,checkpoint,onRound,null);
+    }
+    Outcome run(ModelTransport model, ToolBroker broker, TaskSession session, AgentBudget budget,
+            String task, String context, JSONArray restored, Checkpoint checkpoint, java.util.function.IntConsumer onRound,
+            AgentReplyLanguage language) throws Exception {
+        String base=AgentContextBuilder.build(task,context,language);
         JSONArray history=new JSONArray(restored.toString());
         try {
             while (true) {
@@ -91,7 +96,7 @@ public final class AgentLoop {
                 checkpoint.save(history);
             }
         } catch (AgentBudget.Exhausted exhausted) {
-            return new Outcome(exhausted.getMessage()+". Задача сохранена. Нажмите «Продолжить» или напишите «продолжай». Лимит запуска меняется в Настройки → Лимиты агента.",true);
+            return new Outcome(language==AgentReplyLanguage.EN?"The execution limit was reached. The task was saved. You can continue it.":exhausted.getMessage()+". Задача сохранена. Нажмите «Продолжить» или напишите «продолжай». Лимит запуска меняется в Настройки → Лимиты агента.",true);
         }
     }
     private static boolean contextTooLarge(app.githubble.mobile.network.ApiFailure error) {
