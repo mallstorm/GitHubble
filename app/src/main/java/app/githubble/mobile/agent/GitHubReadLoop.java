@@ -4,6 +4,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Account-bound read-only GitHub capability adapter for all subscribed/API models.
@@ -12,6 +15,42 @@ import java.util.Objects;
  */
 public final class GitHubReadLoop {
     private GitHubReadLoop(){}
+
+    private static final String LOOKUP_NAME = "(?:[A-Za-z0-9-]{1,39}/)?[A-Za-z0-9_.-]{1,100}";
+    private static final String LOOKUP_SUBJECT = "(?:`("+LOOKUP_NAME+")`|«("+LOOKUP_NAME+")»|\"("+LOOKUP_NAME+")\"|("+LOOKUP_NAME+"))";
+    private static final String LOOKUP_SCOPE = "(?:\\s+(?:на\\s+github|on\\s+github))?";
+    private static final Pattern[] REPO_LOOKUP = {
+        Pattern.compile("(?iu)^(?:(?:ты\\s+)?видишь(?:\\s+ли)?(?:\\s+ты)?|есть(?:\\s+ли)?|найди|покажи|проверь,?\\s+виден\\s+ли)"
+            +"\\s+репозиторий\\s+"+LOOKUP_SUBJECT+LOOKUP_SCOPE+"$"),
+        Pattern.compile("(?iu)^репозиторий\\s+"+LOOKUP_SUBJECT+"\\s*,?\\s+(?:ты\\s+)?(?:видишь|виден|доступен|есть)"+LOOKUP_SCOPE+"$"),
+        Pattern.compile("(?iu)^(?:(?:can|do)\\s+you\\s+see|find|show(?:\\s+me)?|is\\s+there)\\s+(?:the\\s+)?(?:repository|repo)\\s+"+LOOKUP_SUBJECT+LOOKUP_SCOPE+"$"),
+        Pattern.compile("(?iu)^is\\s+(?:the\\s+)?(?:repository|repo)\\s+"+LOOKUP_SUBJECT+"\\s+(?:visible|accessible|available)"+LOOKUP_SCOPE+"$")
+    };
+    private static final Pattern VALID_LOOKUP_NAME=Pattern.compile(LOOKUP_NAME);
+    private static final Pattern VALID_FULL_NAME=Pattern.compile("[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100}");
+    private static final Pattern INVENTORY_NOUN=Pattern.compile("(?iU)\\b(?:репозитор(?:ии|иев|иям|иях|иями)|repositories|repos)\\b");
+
+    /** Anchored grammar: a plain visibility check, not code inspection, build, or a multi-action task. */
+    public static String repositoryTarget(String question){
+        if(question==null||question.length()>300)return "";
+        String text=question.trim().replaceFirst("[\\s.!?]+$","");
+        for(Pattern pattern:REPO_LOOKUP){
+            Matcher match=pattern.matcher(text);
+            if(!match.matches())continue;
+            for(int i=1;i<=4;i++){
+                String subject=match.group(i);
+                if(i==4&&subject!=null&&subject.matches("(?i)all|the|list|github|me"))return "";
+                if(validRepositoryTarget(subject))return subject;
+            }
+        }
+        return "";
+    }
+
+    static boolean validRepositoryTarget(String target){
+        if(target==null||!VALID_LOOKUP_NAME.matcher(target).matches())return false;
+        String name=target.substring(target.lastIndexOf('/')+1);
+        return !".".equals(name)&&!"..".equals(name);
+    }
 
     /**
      * «Сопоставь/сравни/проанализируй … репозитории … аккаунты»: a cross-check of every project against every connected account.
@@ -30,14 +69,17 @@ public final class GitHubReadLoop {
     public static boolean isDirectRepositoryQuestion(String query){
         if(query==null)return false;
         String q=query.toLowerCase(Locale.ROOT).trim();
-        if(wantsAccountMatrix(query))return true;
-        if(q.matches("^/(?:repos|github repos|github whoami)(?:\\s*)$"))return true;
-        return (q.contains("репозитор")||q.contains("repositories")||q.contains("repository"))
+        if(!repositoryTarget(query).isEmpty())return true;
+        if(q.matches("^/(?:repos|github repos|github whoami)\\s*$"))return true;
+        if(IntentRouter.classify(query)!=IntentRouter.Kind.QUESTION)return false;
+        if(q.matches("(?su).*(?:по\\s+коду|исходник|файл|ветк|коммит|релиз|\\bcode\\b|\\bfiles?\\b|\\bbranches?\\b|\\bcommits?\\b|\\breleases?\\b).*"))return false;
+        if(wantsAccountMatrix(query)&&IntentRouter.repositories(query).isEmpty())return true;
+        if(q.matches("(?iu)^(?:перечисли(?:те)?|выведи(?:те)?)\\s+(?:все\\s+)?(?:доступные\\s+)?репозитор\\p{L}*[\\s.!?]*$"))return true;
+        return INVENTORY_NOUN.matcher(q).find()&&IntentRouter.repositories(query).isEmpty()
             && (q.contains("сколько")||q.contains("покажи")||q.contains("список")
                 ||q.contains("какие")||q.contains("видишь")||q.contains("моих")
-                ||q.matches("(?iu)^(?:перечисли(?:те)?|выведи(?:те)?)\\s+(?:все\\s+)?(?:доступные\\s+)?репозитор\\p{L}*[\\s.!?]*$")
                 ||q.contains("моём аккаунте")||q.contains("моем аккаунте")
-                ||q.contains("how many")||q.contains("list ")||q.contains("show "));
+                ||q.contains("how many")||q.contains("list ")||q.contains("show ")||q.startsWith("what "));
     }
 
     /** «Сравни», «таблицей», «на каком аккаунте» — the user wants projects matched against accounts. */
@@ -55,6 +97,8 @@ public final class GitHubReadLoop {
             return "GitHub подключён: @"+identity.optString("login")+". "+
                 "Данные получены напрямую через авторизованный GitHub API, не из ответа модели.";
         }
+        String target=repositoryTarget(question);
+        if(!target.isEmpty())return github.lookupRepository(owner,target).answer();
         boolean countOnly=question!=null&&(question.toLowerCase(Locale.ROOT).contains("сколько")
             ||question.toLowerCase(Locale.ROOT).contains("how many"))
             &&!question.toLowerCase(Locale.ROOT).contains("покажи")&&!question.toLowerCase(Locale.ROOT).contains("список");
@@ -66,6 +110,49 @@ public final class GitHubReadLoop {
         if(connected.optInt("count")>1)
             return allAccountsAnswer(github.listAllRepositories(owner),countOnly,wantsComparison(question)||matrix);
         return singleAnswer(github.listAccessibleRepositories(owner),countOnly);
+    }
+
+    /** Retain only exact authorised metadata, case-insensitively deduplicated across accounts. */
+    static final class RepositoryMatches {
+        private static final int DISPLAY_LIMIT=5;
+        private final String target;
+        private final TreeMap<String,Boolean> matches=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        boolean incomplete;
+        private boolean more;
+
+        RepositoryMatches(String target){
+            if(!validRepositoryTarget(target))throw new IllegalArgumentException("Некорректное имя репозитория");
+            this.target=target;
+        }
+
+        boolean include(JSONObject repo){
+            if(repo==null)return false;
+            String full=repo.optString("full_name");
+            if(!VALID_FULL_NAME.matcher(full).matches()||!validRepositoryTarget(full))return false;
+            String comparable=target.contains("/")?full:full.substring(full.indexOf('/')+1);
+            if(!target.equalsIgnoreCase(comparable))return false;
+            matches.merge(full,repo.optBoolean("private"),(a,b)->a||b);
+            if(matches.size()>DISPLAY_LIMIT){matches.pollLastEntry();more=true;}
+            return true;
+        }
+
+        String answer(){
+            if(matches.isEmpty()){
+                if(incomplete)return "Не удалось полностью проверить доступ к `"+target+
+                    "`: в проверенной части подключённых аккаунтов точного совпадения нет. Укажи `владелец/репозиторий` для точечной проверки.";
+                return "Через подключённые GitHub-аккаунты репозиторий `"+target+
+                    "` не вижу. Он может быть недоступен этим аккаунтам.";
+            }
+            StringBuilder result=new StringBuilder(matches.size()==1?"Да, вижу: ":"Вижу несколько репозиториев с точным именем:\n");
+            matches.forEach((name,isPrivate)->{
+                if(matches.size()>1)result.append("- ");
+                result.append('[').append(name).append("](https://github.com/").append(name).append(") · ")
+                    .append(isPrivate?"приватный":"публичный").append('\n');
+            });
+            if(more)result.append("Показаны первые ").append(DISPLAY_LIMIT).append(" совпадений. ");
+            if(incomplete)result.append("Проверка других аккаунтов или страниц не завершена. ");
+            return result.append("Источник: GitHub API.").toString();
+        }
     }
 
     private static String singleAnswer(JSONObject data,boolean countOnly)throws Exception{

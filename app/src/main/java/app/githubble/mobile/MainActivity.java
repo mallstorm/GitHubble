@@ -2554,13 +2554,16 @@ public class MainActivity extends Activity {
             final app.githubble.mobile.agent.AgentRun directRun=new app.githubble.mobile.agent.AgentRun(expected,activeChat,android.os.SystemClock::elapsedRealtime);
             app.githubble.mobile.agent.AgentRunRegistry.put(directRun);
             new app.githubble.mobile.agent.AgentRunBinding(directRun,agentProjects,()->agentRefreshIfCurrent(expected));
-            directRun.round(1);String operation=directRun.begin("list_repositories",new JSONObject());agentRefreshIfCurrent(expected);
+            final boolean lookup=app.githubble.mobile.agent.DirectAnswers.isRepositoryLookup(repositoryQuery);
+            directRun.round(1);
+            String operation=directRun.begin(lookup?"repository_info":"list_repositories",new JSONObject());
+            agentRefreshIfCurrent(expected);
             java.util.concurrent.FutureTask<Void> future=new java.util.concurrent.FutureTask<>(()->{
                 try{
                     String answer=app.githubble.mobile.agent.DirectAnswers.answer(aiGithub,expected,repositoryQuery);
                     if(java.util.Objects.equals(aiRequestTickets.get(expected),directTicket)&&expected.equals(accountStore.activeCacheKey())
                         &&activeChat.equals(agentProjects.activeConversation(expected))){
-                        directRun.result(operation,"succeeded","");agentProjects.appendToConversation(expected,activeChat,"agent",answer);directRun.finish("succeeded","Список получен из GitHub API");
+                        directRun.result(operation,"succeeded","");agentProjects.appendToConversation(expected,activeChat,"agent",answer);directRun.finish("succeeded",lookup?"Поиск выполнен через GitHub API":"Список получен из GitHub API");
                     }else directRun.finish("interrupted","Контекст запроса изменился");
                 }catch(Exception error){directRun.finish(aiCanceledRequests.contains(expected)?"cancelled":"failed","GitHub: "+app.githubble.mobile.agent.AgentLogRedactor.redact(error.getMessage()));}
                 finally{if(aiRequestTickets.remove(expected,directTicket)){aiRequestsInFlight.remove(expected);aiActiveFutures.remove(expected);}runOnUiThread(()->agentRefreshIfCurrent(expected));}
