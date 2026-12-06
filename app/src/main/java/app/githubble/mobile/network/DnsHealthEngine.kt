@@ -204,6 +204,7 @@ object DnsHealthEngine {
             probeHttps(host, addresses)
             httpMs = elapsedMs(httpStarted)
 
+            if (DnsRegistryManager.profileById(profile.id) != profile) return
             DnsRouteStore.record(
                 network, service, profile.id, true,
                 dnsMs = dnsMs, tlsMs = tlsMs, httpMs = httpMs
@@ -212,6 +213,7 @@ object DnsHealthEngine {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            if (DnsRegistryManager.profileById(profile.id) != profile) return
             DnsRouteStore.record(
                 network, service, profile.id, false,
                 dnsMs = dnsMs, tlsMs = tlsMs, httpMs = httpMs,

@@ -154,6 +154,15 @@ object DnsRouteStore {
         }
     }
 
+    fun forgetProfiles(profileIds: Set<String>) {
+        if (profileIds.isEmpty()) return
+        synchronized(lock) {
+            val droppedStats = stats.entries.removeAll { it.value.profileId in profileIds }
+            val droppedLeases = leases.entries.removeAll { it.value.profileId in profileIds }
+            if (droppedStats || droppedLeases) persistLocked()
+        }
+    }
+
     private fun cooldownMs(failures: Int): Long = when {
         failures <= 1 -> 60_000L
         failures == 2 -> 5 * 60_000L

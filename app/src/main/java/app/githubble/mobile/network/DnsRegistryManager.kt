@@ -169,7 +169,10 @@ object DnsRegistryManager {
         )
         localCache = if (existing == null) localCache + profile
             else localCache.map { if (it.id == id) profile else it }
-        if (existing != null) health.remove(id)
+        if (existing != null && existing.copy(name=profile.name) != profile) {
+            health.remove(id)
+            DnsRouteStore.forgetProfiles(setOf(id))
+        }
         persistLocal()
         NetworkDnsPolicy.clearCache()
         return profile
@@ -179,6 +182,7 @@ object DnsRegistryManager {
     fun removeLocalProfile(id: String) {
         localCache = localCache.filterNot { it.id == id }
         health.remove(id)
+        DnsRouteStore.forgetProfiles(setOf(id))
         persistLocal()
         NetworkDnsPolicy.clearCache()
     }
@@ -250,10 +254,18 @@ object DnsRegistryManager {
                 if (stream.buffer.size > MAX_REMOTE_BYTES) error("Реестр больше 512 KiB")
                 val text = stream.readUtf8()
                 val parsed = parseRemoteStrict(text)
+                val previous = remoteCache
+                val newProfiles = parsed.associateBy { it.id }
+                val changed = previous.profiles.mapNotNull { old ->
+                    val new = newProfiles[old.id]
+                    old.id.takeIf { previous.url != url || new==null || old.copy(name=new.name)!=new }
+                }.toSet()
                 val now = System.currentTimeMillis()
                 prefs().edit().putString(KEY_REMOTE_URL, url).putString(KEY_REMOTE_CACHE_URL, url)
                     .putString(KEY_REMOTE_CACHE, text).putLong(KEY_REMOTE_UPDATED, now).apply()
                 remoteCache = RemoteData(url,parsed,now)
+                changed.forEach { health.remove(it) }
+                DnsRouteStore.forgetProfiles(changed)
                 lastError = null
                 NetworkDnsPolicy.clearCache()
             }

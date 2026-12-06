@@ -19,6 +19,17 @@ class DnsDiagnosticPolicyTest {
         assertEquals("api.openai.com",NetworkDnsPolicy.publicDiagnosticHost(" API.OPENAI.COM. "))
         assertEquals("xn--e1afmkfd.xn--p1ai",NetworkDnsPolicy.publicDiagnosticHost("пример.рф"))
     }
+    @Test fun changingOneResolverDropsOnlyItsOldMeasurementsAndLease() {
+        val network = "fixture-dns-redesign"
+        DnsRouteStore.record(network,"alpha","old-resolver",true,dnsMs=20L)
+        DnsRouteStore.record(network,"alpha","other-resolver",true,dnsMs=31L)
+        DnsRouteStore.setLease(network,"alpha","old-resolver",99L)
+        DnsRouteStore.forgetProfiles(setOf("old-resolver"))
+        assertNull(DnsRouteStore.stats(network,"alpha","old-resolver"))
+        assertNull(DnsRouteStore.currentLease(network,"alpha"))
+        assertNotNull(DnsRouteStore.stats(network,"alpha","other-resolver"))
+        DnsRouteStore.forgetProfiles(setOf("other-resolver"))
+    }
     @Test fun rejectsLocalNamesUrlsAndExplicitPorts() {
         for (raw in listOf("", "https://example.com", "example.com:443", "test.local", "127.0.0.1", "example.com/path")) {
             assertTrue(raw,runCatching { NetworkDnsPolicy.publicDiagnosticHost(raw) }.isFailure)

@@ -219,7 +219,7 @@ object NetworkDnsPolicy {
 
     private fun dnsResolver(publicOnly: Boolean): Dns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
-            val addresses = this@NetworkDnsPolicy.lookup(hostname)
+            val addresses = this@NetworkDnsPolicy.lookup(hostname, publicOnly)
             if (addresses.isEmpty()) throw UnknownHostException("DNS не вернул адрес для $hostname")
             if (publicOnly && addresses.any { !isPublicAddress(it) })
                 throw UnknownHostException("Закрытые и зарезервированные IP запрещены")
@@ -236,7 +236,7 @@ object NetworkDnsPolicy {
         val started = System.nanoTime()
         return try {
             if (settings.mode == MODE_SMART) {
-                val smart = lookupSmart(hostname, useCache = false)
+                val smart = lookupSmart(hostname, useCache = false, publicOnly = true)
                 DnsProbeResult(
                     mode = settings.mode,
                     endpoint = smart.profile?.let { it.name + " · " + it.endpoint } ?: "System fallback",
@@ -269,11 +269,11 @@ object NetworkDnsPolicy {
         }
     }
 
-    private fun lookup(hostname: String): List<InetAddress> {
+    private fun lookup(hostname: String, publicOnly: Boolean): List<InetAddress> {
         if (isIpLiteral(hostname)) return listOf(InetAddress.getByName(hostname))
         val settings = current()
         if (settings.mode == MODE_SYSTEM) return Dns.SYSTEM.lookup(hostname)
-        if (settings.mode == MODE_SMART) return lookupSmart(hostname).addresses
+        if (settings.mode == MODE_SMART) return lookupSmart(hostname, publicOnly = publicOnly).addresses
 
         val key = "${settings.mode}|${settings.endpoint}|${hostname.lowercase()}"
         val now = System.currentTimeMillis()
@@ -284,14 +284,14 @@ object NetworkDnsPolicy {
         return resolved
     }
 
-    private fun lookupSmart(hostname: String, useCache: Boolean = true): SmartLookupResult {
+    private fun lookupSmart(hostname: String, useCache: Boolean = true, publicOnly: Boolean = false): SmartLookupResult {
         if (isIpLiteral(hostname)) {
             return SmartLookupResult(listOf(InetAddress.getByName(hostname)), null)
         }
 
         val service = AiServiceResolver.serviceForHost(hostname)
         val network = DnsRouteStore.networkKey()
-        val key = "smart|$network|$service|" + hostname.lowercase()
+        val key = "smart|$network|$service|" + hostname.lowercase() + "|$publicOnly"
         val routeKey = activeRouteKey(network, hostname)
         val now = System.currentTimeMillis()
 
@@ -317,7 +317,8 @@ object NetworkDnsPolicy {
             val profile = candidate.profile
             val started = System.nanoTime()
             try {
-                val addresses = lookupForProfile(profile, hostname)
+                val answers = lookupForProfile(profile, hostname)
+                val addresses = if (publicOnly) requirePublicDiagnosticAddresses(answers) else answers
                 val latency = (System.nanoTime() - started) / 1_000_000L
                 DnsRegistryManager.recordHealth(profile.id, true, latency)
                 DnsRouteStore.record(
@@ -354,7 +355,8 @@ object NetworkDnsPolicy {
         }
 
         return try {
-            val fallback = Dns.SYSTEM.lookup(hostname)
+            val systemAnswer = Dns.SYSTEM.lookup(hostname)
+            val fallback = if (publicOnly) requirePublicDiagnosticAddresses(systemAnswer) else systemAnswer
             if (fallback.isEmpty()) throw UnknownHostException("System DNS не вернул адрес для " + hostname)
             if (useCache) cache[key] = now to fallback
             activeRouteByHost.remove(routeKey)
