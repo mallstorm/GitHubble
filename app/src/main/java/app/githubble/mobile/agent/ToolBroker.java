@@ -35,6 +35,12 @@ public final class ToolBroker {
     private final Executor executor;
     private final Journal journal;
     private final java.util.Set<String> attemptedWrites=new java.util.HashSet<>();
+    private final java.util.Set<String> unresolvedWrites=new java.util.HashSet<>();
+    private boolean unresolvedRemoteWrite;
+    private static boolean independentRecovery(String name){
+        return name.equals("build")||name.equals("dispatch_workflow")||name.equals("publish_workspace")||
+            name.equals("reconcile_publication")||name.equals("download_artifact");
+    }
     private static String canonical(Object value) {
         if(value instanceof JSONObject){java.util.TreeMap<String,String> sorted=new java.util.TreeMap<>();
             JSONObject object=(JSONObject)value;for(String key:UnifiedAgentStore.keys(object))sorted.put(key,canonical(object.opt(key)));return sorted.toString();}
@@ -54,11 +60,25 @@ public final class ToolBroker {
     public void restoreMutationLedger(JSONArray history) {
         for(int i=0;i<history.length();i++){
             JSONObject record=history.optJSONObject(i);if(record==null)continue;
-            JSONObject pending=record.optJSONObject("pendingCall");if(pending!=null)rememberWrite(pending);
+            JSONObject pending=record.optJSONObject("pendingCall");
+            if(pending!=null){
+                rememberWrite(pending);
+                markOutcomeUnknown(pending.optString("name"));
+            }
             JSONArray results=record.optJSONArray("results");
             if(results!=null)for(int j=0;j<results.length();j++){
-                JSONObject item=results.optJSONObject(j);if(item!=null)rememberWrite(item);
+                JSONObject item=results.optJSONObject(j);if(item!=null){
+                    rememberWrite(item);
+                    if(item.optBoolean("outcomeUnknown"))markOutcomeUnknown(item.optString("name"));
+                }
             }
+        }
+    }
+    void markOutcomeUnknown(String toolName) {
+        Definition uncertain=catalog.get(toolName);
+        if(uncertain!=null&&uncertain.operation==Operation.WRITE&&!independentRecovery(uncertain.name)){
+            unresolvedWrites.add(uncertain.name);
+            if(uncertain.permission==Permission.GITHUB_WRITE)unresolvedRemoteWrite=true;
         }
     }
     private void rememberWrite(JSONObject call) {
@@ -85,6 +105,11 @@ public final class ToolBroker {
             if (tool.operation == Operation.WRITE) {
                 Object lock = WRITE_LOCKS.computeIfAbsent(session.accountKey+":"+session.projectId, key -> new Object());
                 synchronized (lock) {
+                    if(unresolvedWrites.contains(name)||
+                         (unresolvedRemoteWrite&&tool.permission==Permission.GITHUB_WRITE&&!name.equals("reconcile_publication")))
+                        throw new ToolDenied("Предыдущая запись прервалась с неизвестным результатом. "+
+                            "Сначала проверьте фактическое состояние. Записи в GitHub из этой задачи заблокированы; "+
+                            "после сверки явно подтвердите оставшуюся операцию в отдельной задаче.");
                     String key=name+":"+canonical(args);
                     // build owns a durable dispatch ledger; repeated calls perform read-only reconciliation.
                     if(!name.equals("build")&&!attemptedWrites.add(key))throw new ToolDenied("Повтор изменения заблокирован; сначала проверьте фактическое состояние");

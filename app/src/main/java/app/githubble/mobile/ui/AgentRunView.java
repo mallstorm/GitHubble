@@ -91,7 +91,7 @@ public final class AgentRunView extends LinearLayout {
     partial = new LinearLayout(activity);
     partial.setOrientation(VERTICAL);
     body.addView(partial);
-    resume = label("↻ Продолжить с контекстом", 12, accent);
+    resume = label("↻ Продолжить задачу", 12, accent);
     resume.setTypeface(null, Typeface.BOLD);
     resume.setGravity(Gravity.CENTER_VERTICAL);
     resume.setMinHeight(dp(32));

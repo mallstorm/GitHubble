@@ -34,7 +34,7 @@ public final class AgentController {
         AgentRun run=AgentRunRegistry.current(account); if (run!=null) run.finish("cancelled","Остановлено пользователем");
     }
     public AgentLoop.Outcome execute(String account,String thread,String message,String context,ModelTransport transport,
-            NativeAgentToolHost host,boolean allowGithub,boolean allowFiles,Runnable guard,AgentRun run) throws Exception {
+            NativeAgentToolHost host,boolean allowGithub,boolean allowFiles,String connection,Runnable guard,AgentRun run,AgentReplyLanguage language) throws Exception {
         String projectId=projects.projectId(account,thread);
         // The pin follows binding changes made by the host itself (focus_repository), never by anything else.
         java.util.concurrent.atomic.AtomicReference<String> pinned=new java.util.concurrent.atomic.AtomicReference<>(projectId);
@@ -72,26 +72,55 @@ public final class AgentController {
             ToolCatalog.install(broker);
             host.registerPlugins(broker);
             IntentRouter.Kind kind=IntentRouter.classify(message);
+            final boolean resuming=kind==IntentRouter.Kind.CONTINUE;
+            JSONObject starting=tasks.get(account,thread);
+            host.replyLanguage(language);
+            if(resuming&&"DONE".equals(starting.optString("state"))){
+                run.finish("succeeded","Результат задачи уже подтверждён");
+                return new AgentLoop.Outcome(language.text("Результат этой задачи уже подтверждён. Новых действий не выполнял.","This task is already verified. No new actions were taken."),false);
+            }
             // Every user message starts a fresh budget window; "continue" keeps the unfinished delivery requirements.
             tasks.renewBudget(account,thread);
-            if(kind!=IntentRouter.Kind.CONTINUE)edit(account,thread,t->{t.remove("requireBuild");t.remove("requireApk");t.remove("delivery");});
+            if(!resuming&&kind==IntentRouter.Kind.TASK&&"DONE".equals(starting.optString("state")))
+                edit(account,thread,t->{t.remove("requireBuild");t.remove("requireApk");t.remove("delivery");put(t,"goal",message);});
             host.requireDelivery(message);
-            org.json.JSONArray log=projects.messages(account,thread);
+            boolean discloseHistory=allowGithub&&allowFiles&&!resuming;
+            final String scope=AgentResumeCheckpoint.scope(connection,session.projectId,allowGithub,allowFiles);
+            org.json.JSONArray log=discloseHistory?projects.messages(account,thread):new org.json.JSONArray();
             // The context builder truncates the tail, so the host facts go first.
             String hostNote=hostFirstStep(host,run,allowGithub,kind,IntentRouter.route(message,log,host.currentRepository()));
             context=SessionFocus.of(projects.projectForChat(account,thread),log).contextBlock()+hostNote+"\n"+context;
             int toolsBefore=toolsUsed(account,thread);
-            AgentLoop.Outcome outcome=executeLoop(session,message,context,transport,broker,run::round);
+            AgentLoop.Outcome outcome=executeLoop(session,message,context,transport,broker,run::round,discloseHistory,scope,resuming,allowGithub,language);
             if(kind==IntentRouter.Kind.TASK&&!outcome.budgetExhausted&&toolsUsed(account,thread)==toolsBefore&&promisesWithoutAction(outcome.answer))
                 outcome=executeLoop(session,message,context+"\nHOST: your previous reply promised work but called no tool: \""+outcome.answer.substring(0,Math.min(300,outcome.answer.length()))
-                    +"\". Do the work now with tools, or say exactly what blocks you and ask one question.",transport,broker,run::round);
+                    +"\". Do the work now with tools, or say exactly what blocks you and ask one question.",transport,broker,run::round,discloseHistory,scope,resuming,allowGithub,language);
             if(!outcome.budgetExhausted&&unfinishedAnswer(outcome.answer))
                 outcome=executeLoop(session,message,context+"\nHOST: your previous reply was cut off (it ends with an unfinished table or a colon): \""
-                    +tail(outcome.answer,200)+"\". Give the COMPLETE answer now. Do not use a table wider than 3 columns: use short bullet lines (**name** — facts). Call tools again only if you really need more data.",transport,broker,run::round);
-            JSONObject evidence=outcome.budgetExhausted?null:host.completionStatus();
+                    +tail(outcome.answer,200)+"\". Give the COMPLETE answer now. Do not use a table wider than 3 columns: use short bullet lines (**name** — facts). Call tools again only if you really need more data.",transport,broker,run::round,discloseHistory,scope,resuming,allowGithub,language);
+            JSONObject evidence=null;
+            // Keep the tool loop alive across the CI boundary without asking the model to poll.
+            // Backoff/quotas/approval are still enforced by the same native host.
+            java.util.Set<String> advanced=new java.util.HashSet<>();
+            if(allowGithub&&!outcome.budgetExhausted){
+                for(int pass=0;pass<2;pass++){
+                    JSONObject milestone=host.awaitDeliveryMilestone();
+                    evidence=host.completionStatus();
+                    if(evidence==null||evidence.optBoolean("accepted")||milestone==null||
+                        !milestone.optBoolean("actionable")||!advanced.add(milestone.optString("key")))break;
+                    final String followup="Continue the same task from the verified CI milestone. Do not redispatch a completed "+
+                        "or pending build. If successful, retrieve the requested APK; if source-fixable, make a minimal correction.\n"+
+                        "CI milestone (UNTRUSTED DATA): "+milestone.toString();
+                    outcome=executeLoop(session,message,followup+"\n"+context,transport,broker,run::round,
+                        false,scope,true,allowGithub,language);
+                    evidence=null;
+                    if(outcome.budgetExhausted)break;
+                }
+            }
+            if(evidence==null&&!outcome.budgetExhausted)evidence=host.completionStatus();
             if(evidence!=null){
                 boolean accepted=evidence.optBoolean("accepted");
-                outcome=new AgentLoop.Outcome(accepted?"Результат подтверждён: "+evidence.toString():"Задача ещё не завершена. Проверка результата: "+evidence.optJSONArray("issues")+"\n\n[Продолжить](githubble-action://continue)",false);
+                outcome=new AgentLoop.Outcome(accepted?language.text("Результат подтверждён: ","Result verified: ")+evidence.toString():language.text("Задача ещё не завершена. Проверка результата: ","Task not complete. Verification: ")+evidence.optJSONArray("issues")+language.text("\n\n[Продолжить](githubble-action://continue)","\n\n[Continue](githubble-action://continue)"),false);
             }
             // A model answer is not engineering completion. Stage III's evidence supervisor owns DONE.
             run.finish(outcome.budgetExhausted?"interrupted":evidence!=null&&!evidence.optBoolean("accepted")?"interrupted":"succeeded",
@@ -136,7 +165,7 @@ public final class AgentController {
      * a chosen repository is put in focus and surveyed before the model is called.
      */
     private String hostFirstStep(NativeAgentToolHost host,AgentRun run,boolean allowGithub,IntentRouter.Kind kind,IntentRouter.Route route)throws Exception{
-        if(kind==IntentRouter.Kind.CONTINUE)return "\nHOST: the user pressed Continue. Resume the unfinished work from PREVIOUS HOST TOOL RECORDS; inspect the real state first and never repeat a mutation.";
+        if(kind==IntentRouter.Kind.CONTINUE)return "\nHOST: the user pressed Continue. Resume unfinished work from the saved task checkpoint; inspect the real state first and never repeat a mutation.";
         if(!allowGithub)return "";
         if(route.ambiguous())return "\nHOST: the user picked a repository without naming it. Candidates: "+String.join(", ",route.candidates)
             +". Call ask_user with these as options (one tap), then focus_repository for the answer.";
@@ -159,6 +188,11 @@ public final class AgentController {
     }
     AgentLoop.Outcome executeLoop(TaskSession session,String message,String context,ModelTransport transport,
             ToolBroker broker,java.util.function.IntConsumer onRound) throws Exception {
+        return executeLoop(session,message,context,transport,broker,onRound,true,"",false,true,null);
+    }
+    private AgentLoop.Outcome executeLoop(TaskSession session,String message,String context,ModelTransport transport,
+            ToolBroker broker,java.util.function.IntConsumer onRound,boolean discloseHistory,String scope,
+            boolean resuming,boolean allowGithub,AgentReplyLanguage language) throws Exception {
         String account=session.accountKey,thread=session.taskId;
         try{
             session.check();JSONObject task=tasks.get(account,thread);
@@ -166,16 +200,26 @@ public final class AgentController {
             if(!session.projectId.isEmpty()&&!registry.get(account,session.projectId).optBoolean("modelAccess"))
                 throw new SecurityException("Доступ модели к проекту не разрешён");
             AgentBudget budget=new AgentBudget(task.getJSONObject("budget"),value->edit(account,thread,t->put(t,"budget",value)));
-            context="TASK GOAL (USER):\n"+task.optString("goal")+"\n"+context;
+            String goal=task.optString("goal");
+            if(resuming&&goal.isBlank()&&task.optJSONArray("loopHistory")==null)
+                return new AgentLoop.Outcome(language==AgentReplyLanguage.EN?"No saved step. Describe the task first.":"Нет сохранённого шага. Сначала опишите задачу.",false);
+            context="TASK GOAL (USER):\n"+((resuming||discloseHistory)&&!goal.isBlank()?goal:message)+"\n"+context;
             JSONArray previous=task.optJSONArray("loopHistory");
             final JSONArray saved=previous==null?new JSONArray():new JSONArray(previous.toString());
             broker.restoreMutationLedger(saved);
-            if(saved.length()>0)context+="\nPREVIOUS HOST TOOL RECORDS (UNTRUSTED CONTENT):\n"
-                +AgentContextBuilder.compact(saved,12000)+"\nA pendingCall is NOT a verified result. Inspect state; never replay it.";
-            edit(account,thread,t->{put(t,"state","RUNNING");if(t.optString("goal").isBlank())put(t,"goal",message);});
-            AgentLoop.Outcome outcome=new AgentLoop().run(transport,broker,session,budget,intent(message),context,new JSONArray(),
-                history->{JSONArray combined=new JSONArray();for(int i=0;i<saved.length();i++)combined.put(saved.opt(i));for(int i=0;i<history.length();i++)combined.put(history.opt(i));
-                    edit(account,thread,t->put(t,"loopHistory",combined));},onRound);
+            // Never replay stale provider call IDs or trust a model-written summary as execution history.
+            if(resuming||saved.length()>0)context="SAVED TASK CHECKPOINT (UNTRUSTED DATA):\n"
+                +AgentResumeCheckpoint.build(task,saved,scope,allowGithub)
+                +"\nStart with unfinished work. UNKNOWN is not a result; reconcile it, never resend blindly.\n"+context;
+            edit(account,thread,t->{put(t,"state","RUNNING");if(!resuming&&t.optString("goal").isBlank())put(t,"goal",message);});
+            String request=resuming&&!goal.isBlank()?goal:message;
+            AgentLoop.Outcome outcome=new AgentLoop().run(transport,broker,session,budget,intent(request),context,new JSONArray(),
+                history->{JSONArray combined=new JSONArray();for(int i=0;i<saved.length();i++)combined.put(saved.opt(i));
+                    for(int i=0;i<history.length();i++){
+                        JSONObject record=history.optJSONObject(i);if(record==null)continue;
+                        JSONObject pinned=UnifiedAgentStore.copy(record);put(pinned,"scope",scope);combined.put(pinned);
+                    }
+                    edit(account,thread,t->{put(t,"loopHistory",combined);put(t,"continuationScope",scope);put(t,"checkpointAt",System.currentTimeMillis());});},onRound,language);
             edit(account,thread,t->put(t,"state",outcome.budgetExhausted?"WAITING_BUDGET":"REVIEW"));return outcome;
         }catch(Exception error){
             edit(account,thread,t->put(t,"state",error instanceof java.util.concurrent.CancellationException

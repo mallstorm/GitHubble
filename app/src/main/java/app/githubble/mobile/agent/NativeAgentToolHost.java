@@ -25,6 +25,8 @@ public final class NativeAgentToolHost implements ProjectRuntime.ToolHost {
     private final NativePluginRegistry plugins;
     private final boolean githubEnabled,filesEnabled,planning;
     private AgentRun run;
+    private AgentReplyLanguage replyLanguage=AgentReplyLanguage.RU;
+    void replyLanguage(AgentReplyLanguage language){replyLanguage=language;}
     public NativeAgentToolHost withRun(AgentRun value){run=value;return this;}
     private java.util.function.Consumer<String> projectListener=id->{};
     /** The controller pins the project id of a run; a focus change made by the host itself must move that pin. */
@@ -762,12 +764,16 @@ public final class NativeAgentToolHost implements ProjectRuntime.ToolHost {
     private String askUser(JSONObject a)throws Exception{
         check();
         String question=a.getString("question");JSONArray opts=a.getJSONArray("options");
+        final AgentReplyLanguage language=replyLanguage;
+        language.requireChoiceLanguage(question);
         final int n=Math.min(opts.length(),6);
         final String[] plain=new String[n];
         final java.util.List<app.githubble.mobile.ui.QuestionSheet.Option> shown=new java.util.ArrayList<>();
         for(int i=0;i<n;i++){
             JSONObject o=opts.getJSONObject(i);plain[i]=o.getString("label");
-            shown.add(new app.githubble.mobile.ui.QuestionSheet.Option(plain[i],o.optString("description",""),o.optBoolean("recommended")));
+            String description=o.optString("description","");
+            language.requireChoiceLanguage(plain[i]);language.requireChoiceLanguage(description);
+            shown.add(new app.githubble.mobile.ui.QuestionSheet.Option(plain[i],description,o.optBoolean("recommended")));
         }
         CompletableFuture<String> answer=new CompletableFuture<>();
         AtomicReference<SheetDialog> dialog=new AtomicReference<>();
@@ -778,16 +784,16 @@ public final class NativeAgentToolHost implements ProjectRuntime.ToolHost {
             if(host==null||host.isFinishing()||host.isDestroyed()||host==owner.get()||answer.isDone())return;
             try{
                 check();owner.set(host);
-                SheetDialog d=app.githubble.mobile.ui.QuestionSheet.create(host,question,shown,new app.githubble.mobile.ui.QuestionSheet.Answer(){
+                SheetDialog d=app.githubble.mobile.ui.QuestionSheet.create(host,question,shown,language,new app.githubble.mobile.ui.QuestionSheet.Answer(){
                     @Override public void choose(int index){answer.complete(plain[index]);}
                     @Override public void skip(){answer.complete("");}
                     @Override public void custom(){
-                        android.widget.EditText t=new android.widget.EditText(host);t.setHint("Ваш вариант");
+                        android.widget.EditText t=new android.widget.EditText(host);t.setHint(language.text("Ваш вариант","Your answer"));
                         android.widget.FrameLayout box=new android.widget.FrameLayout(host);int pad=(int)(20*host.getResources().getDisplayMetrics().density);
                         box.setPadding(pad,0,pad,0);box.addView(t);
-                        new SheetDialog.Builder(host).setTitle("Ваш вариант").setView(box)
-                            .setPositiveButton("Отправить",(x,y)->answer.complete("custom: "+t.getText().toString().trim()))
-                            .setNegativeButton("Отмена",(x,y)->answer.complete("")).show();
+                        new SheetDialog.Builder(host).setTitle(language.text("Ваш вариант","Your answer")).setView(box)
+                            .setPositiveButton(language.text("Отправить","Send"),(x,y)->answer.complete("custom: "+t.getText().toString().trim()))
+                            .setNegativeButton(language.text("Отмена","Cancel"),(x,y)->answer.complete("")).show();
                     }
                 });
                 d.setOnCancelListener(v->answer.complete(""));
@@ -929,12 +935,50 @@ public final class NativeAgentToolHost implements ProjectRuntime.ToolHost {
             public JSONObject read(){JSONObject s=projects.tasks.get(account,thread).optJSONObject("ci");return s==null?new JSONObject():s;}
             public void save(JSONObject s){projects.tasks.update(account,thread,t->AgentController.put(t,"ci",s));}
         },(id,logs)->github.ciDiagnostics(account,repository,id,logs),id->approve("Передать CI-журнал модели",repository+" · run #"+id+"\nОграниченный фрагмент журнала после удаления известных секретов будет отправлен выбранному внешнему AI-провайдеру.",true,true),
-            id->approve("Запуск сборки",repository+" · "+branch+" · workflow #"+id,true,false),this::taskGuard,System::currentTimeMillis,repository,branch,pinnedSha());
+            id->approve("Запуск сборки",repository+" · "+branch+" · workflow #"+id,true,true),this::taskGuard,System::currentTimeMillis,repository,branch,pinnedSha());
     }
     public void requireDelivery(String message){
         if(planning)return;String m=message.toLowerCase(java.util.Locale.ROOT);
-        boolean apk=m.matches("(?s).*(\\bapk\\b|апк).*"),build=apk||m.matches("(?s).*(/build|собери|собрать|сборк|\\bbuild\\b).*" );
+        boolean apk=m.matches("(?s).*(\\bapk\\b|апк).*"),build=apk||m.matches("(?s).*(/build|собери|собрать|сборк|компил|билд|\\bbuild\\b).*" );
         if(build)projects.tasks.update(account,thread,t->{AgentController.put(t,"requireBuild",true);if(apk)AgentController.put(t,"requireApk",true);});
+    }
+    /** Host polling is bounded, read-first, and stops when the owning chat or app is gone. */
+    JSONObject awaitDeliveryMilestone()throws Exception{
+        check();
+        if(!githubEnabled||repository.isEmpty())return null;
+        JSONObject task=projects.tasks.get(account,thread), saved=task.optJSONObject("ci");
+        if(!task.optBoolean("requireBuild")||saved==null)return null;
+        long runId=saved.optLong("runId");
+        boolean dispatchPending=java.util.Arrays.asList("UNKNOWN","DISPATCH_PENDING").contains(saved.optString("state"));
+        if(runId<=0&&!dispatchPending)return null;
+        if(!pinnedSha().equals(saved.optString("sha"))||!branch.equals(saved.optString("branch")))return null;
+        long deadline=android.os.SystemClock.elapsedRealtime()+180_000L;
+        projects.tasks.update(account,thread,t->AgentController.put(t,"state","BUILDING"));
+        CiToolset ci=ci();
+        JSONObject observed;
+        if(run!=null)run.note("Сверяю состояние сборки GitHub для сохранённого коммита");
+        do {
+            check();
+            try {
+                // In UNKNOWN/DISPATCH_PENDING CiToolset.build does GET reconciliation only.
+                observed=runId>0?ci.await(runId):ci.reconcileDispatch();
+            } catch(java.io.IOException unavailable) {return null;}
+            if(observed.has("run_id"))runId=observed.optLong("run_id");
+            if("completed".equals(observed.optString("status")))break;
+            if(android.os.SystemClock.elapsedRealtime()>=deadline)return null;
+            Thread.sleep(4500);
+        }while(true);
+        boolean success="success".equals(observed.optString("conclusion"));
+        if(success){
+            if(!task.optBoolean("requireApk")||task.optLong("artifactId")>0)return null;
+            return new JSONObject().put("actionable",true).put("key",runId+":apk").put("run_id",runId)
+                .put("status","success").put("next","Locate APK artifacts of this run and verify the download.");
+        }
+        JSONObject failure=ci.failure(runId,false);
+        JSONObject decision=failure.optJSONObject("decision");
+        boolean fix=decision!=null&&"FIX_SOURCE".equals(decision.optString("action"));
+        return new JSONObject().put("actionable",fix).put("key",runId+":fix").put("run_id",runId)
+            .put("failure_class",failure.optString("failure_class")).put("decision",decision);
     }
     private String awaitBuild(JSONObject a)throws Exception {
         long deadline=System.currentTimeMillis()+Math.min(45,Math.max(0,a.optInt("timeout_s",30)))*1000L;

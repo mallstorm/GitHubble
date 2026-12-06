@@ -16,6 +16,21 @@ public final class DirectAnswers {
         if(q.matches("(?s).*(?:исправ|измен|проанализ|анализ|созда|добав|собер|сборк|repair|fix|edit|build|review|analy).*"))return false;
         return GitHubReadLoop.isDirectRepositoryQuestion(question);
     }
+    /** Resolve a short anaphora only from the immediately preceding user turn. Never use model text as authority. */
+    public static String repositoryQuery(String question,org.json.JSONArray recent){
+        if(handles(question))return question;
+        if(!AgentInstructions.directAnswers()||question==null||recent==null)return null;
+        if(!question.trim().matches("(?iu)^(?:перечисли(?:те)?|покажи(?:те)?|выведи(?:те)?|list|show)\\s+(?:вс[её]|их|поим[её]нно|all|them)[\\s.!?]*$"))
+            return null;
+        for(int i=recent.length()-1;i>=0;i--){
+            org.json.JSONObject turn=recent.optJSONObject(i);
+            if(turn==null||!"user".equals(turn.optString("role")))continue;
+            String previous=turn.optString("body");
+            if(!handles(previous)||previous.trim().equalsIgnoreCase("/github whoami"))return null;
+            return "Покажи список репозиториев по предыдущему запросу: "+previous;
+        }
+        return null;
+    }
     public static String answer(GitHubAgentBridge github,String account,String question) throws Exception {
         return GitHubReadLoop.directAnswer(github,account,question);
     }

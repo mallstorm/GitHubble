@@ -24,12 +24,13 @@ class NativeProviderRestoreTest {
             assertTrue(runCatching{client.modelCatalog(creds)}.isFailure)
         }finally{server.shutdown()}
     }
-    @Test fun providerTemplatesChooseNativeProtocolsAndSupportPrivateEndpoints(){
+    @Test fun providerTemplatesChooseNativeProtocolsAndRejectLocalEndpoints(){
         val catalog=NativeProviderCatalog.parse("""[{"id":"anthropic","name":"Claude","auth_type":"x-api-key"},{"id":"gemini","auth_type":"bearer"},{"id":"ollama","auth_type":"none"},{"id":"v","auth_type":"bearer","base_url":"https://example.org/v1","protocols":["responses"]}]""")
         assertEquals(ApiGateway.ANTHROPIC,catalog.getValue("anthropic").protocol)
         assertEquals(ApiGateway.GEMINI,catalog.getValue("gemini").protocol)
         assertEquals(ApiGateway.RESPONSES,catalog.getValue("v").protocol)
-        assertTrue(catalog.getValue("ollama").base.startsWith("http://127.0.0.1:"))
+        assertFalse(catalog.containsKey("ollama"))
+        assertTrue(catalog.getValue("proxy-external").base.isEmpty())
         assertTrue(catalog.containsKey("proxy-external"))
         assertEquals(ApiGateway.ANTHROPIC,NativeProviderCatalog.wireForModel("opencode-zen","claude-server",ApiGateway.CHAT))
         assertEquals(ApiGateway.RESPONSES,NativeProviderCatalog.wireForModel("opencode-go","gpt-server",ApiGateway.CHAT))

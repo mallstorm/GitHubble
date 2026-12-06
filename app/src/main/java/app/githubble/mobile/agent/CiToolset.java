@@ -79,6 +79,22 @@ public final class CiToolset {
         return new JSONObject().put("state","DISPATCH_PENDING").put("sha",sha).put("branch",branch)
             .put("instruction","Вызовите build ещё раз для read-only сверки нового запуска; не вызывайте dispatch_workflow.");
     }
+    /** Bounded supervisor polls an outstanding dispatch without ever reaching a write path. */
+    public JSONObject reconcileDispatch()throws Exception{
+        guard.run();JSONObject s=state();
+        if(!java.util.Arrays.asList("UNKNOWN","DISPATCH_PENDING").contains(s.optString("state")))
+            throw new IllegalStateException("Нет неопределённого запуска");
+        if(!sha.equals(s.optString("sha"))||!branch.equals(s.optString("branch")))
+            throw new IllegalStateException("SHA или ветка изменились после запуска");
+        JSONArray runs=api.get(base+"/actions/runs?head_sha="+sha+"&per_page=100").optJSONArray("workflow_runs");
+        for(int i=0;runs!=null&&i<runs.length();i++){
+            JSONObject row=runs.optJSONObject(i);if(row==null)continue;
+            if(sha.equals(row.optString("head_sha"))&&branch.equals(row.optString("head_branch"))&&
+                    s.optString("workflowId").equals(String.valueOf(row.optLong("workflow_id")))&&
+                    row.optLong("id")>s.optLong("priorRunId"))return await(row.getLong("id"));
+        }
+        return new JSONObject().put("state",s.optString("state")).put("dispatched",false);
+    }
     private JSONObject selectWorkflow(String requested)throws Exception {
         JSONArray workflows=api.get(base+"/actions/workflows?per_page=100").optJSONArray("workflows");JSONObject chosen=null;
         for(int i=0;workflows!=null&&i<workflows.length();i++){

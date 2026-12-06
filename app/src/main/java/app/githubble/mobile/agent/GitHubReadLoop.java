@@ -35,6 +35,7 @@ public final class GitHubReadLoop {
         return (q.contains("репозитор")||q.contains("repositories")||q.contains("repository"))
             && (q.contains("сколько")||q.contains("покажи")||q.contains("список")
                 ||q.contains("какие")||q.contains("видишь")||q.contains("моих")
+                ||q.matches("(?iu)^(?:перечисли(?:те)?|выведи(?:те)?)\\s+(?:все\\s+)?(?:доступные\\s+)?репозитор\\p{L}*[\\s.!?]*$")
                 ||q.contains("моём аккаунте")||q.contains("моем аккаунте")
                 ||q.contains("how many")||q.contains("list ")||q.contains("show "));
     }
