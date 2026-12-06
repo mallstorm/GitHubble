@@ -61,8 +61,7 @@ public final class PromptPrefixCache {
         Long read=first(u,"cache_read_input_tokens"),write=first(u,"cache_creation_input_tokens");
         if("anthropic".equals(wire)) {
             // Anthropic separates uncached input from cache writes and reads.
-            Long total=input==null?null:saturated(saturated(input,read),write);
-            return new Meter(total,output,read,write);
+            return new Meter(anthropicTotal(input,read,write),output,read,write);
         }
         JSONObject details=u.optJSONObject("prompt_tokens_details");
         if(details==null)details=u.optJSONObject("input_tokens_details");
@@ -87,7 +86,10 @@ public final class PromptPrefixCache {
             if(next.cacheWrite!=null)write=next.cacheWrite;
         }
         public Meter snapshot(){
-            return new Meter("anthropic".equals(wire)&&input!=null?saturated(saturated(input,read),write):input,output,read,write);
+            // Keep the arithmetic in a boxed helper: mixing a primitive long with a nullable
+            // Long in a conditional expression silently unboxes the absent non-Anthropic value.
+            Long total="anthropic".equals(wire)?anthropicTotal(input,read,write):input;
+            return new Meter(total,output,read,write);
         }
     }
 
@@ -105,6 +107,11 @@ public final class PromptPrefixCache {
             if(value>=0)return value;
         }
         return null;
+    }
+
+    private static Long anthropicTotal(Long input,Long read,Long write){
+        if(input==null)return null;
+        return saturated(saturated(input,read),write);
     }
 
     static long saturated(long base,Long value){

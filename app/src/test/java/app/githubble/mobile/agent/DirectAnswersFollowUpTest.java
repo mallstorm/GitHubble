@@ -17,6 +17,17 @@ public class DirectAnswersFollowUpTest {
         assertTrue(query.contains("@mallstorm"));
     }
 
+    @Test public void singularLookupDoesNotTurnFollowUpIntoAccountInventory() throws Exception {
+        String first="Репозиторий Cotton видишь?";
+        JSONArray recent=new JSONArray()
+            .put(new JSONObject().put("role","user").put("body",first))
+            .put(new JSONObject().put("role","agent").put("body","Найден Cotton"));
+        assertEquals(first,DirectAnswers.repositoryQuery(first,new JSONArray()));
+        assertEquals(first,DirectAnswers.repositoryQuery("Покажи их",recent));
+        assertTrue(DirectAnswers.isRepositoryLookup(first));
+        assertFalse(DirectAnswers.isRepositoryLookup("Покажи все репозитории"));
+    }
+
     @Test public void neverOverridesUnrelatedOrWriteRequests() throws Exception {
         JSONArray unrelated=new JSONArray()
             .put(new JSONObject().put("role","user").put("body","сколько репозиториев"))
