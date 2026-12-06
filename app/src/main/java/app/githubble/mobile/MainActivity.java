@@ -208,25 +208,7 @@ public class MainActivity extends Activity {
             ". Only use tools that the host offers. Reading permissions do not authorize any writes.\n";
         if(github&&!project.repository.isEmpty())
             result+="Linked repository: "+project.repository+" (branch "+project.branch+").\n";
-        if(files&&github)result+=agentMemory.recall(owner,agentProjects.memoryScope(owner,thread),thread,query);
-        // The unified tool loop receives explicit recent project discussion,
-        // independent of the selected subscription model.
-        try{
-            JSONArray turns=files&&github?agentProjects.messages(owner,thread):new JSONArray();
-            StringBuilder recent=new StringBuilder();
-            for(int i=Math.max(0,turns.length()-10);i<turns.length();i++){
-                JSONObject entry=turns.optJSONObject(i);
-                if(entry==null)continue;
-                String role=entry.optString("role");
-                if(!"user".equals(role)&&!"agent".equals(role)&&!"system".equals(role))continue;
-                String body=app.githubble.mobile.memory.MemoryPolicy.INSTANCE.redactSecrets(
-                    entry.optString("body",""));
-                recent.append(role).append(": ")
-                    .append(body.substring(0,Math.min(body.length(),850))).append('\n');
-                if(recent.length()>6200)break;
-            }
-            result+="\nRECENT PROJECT CONVERSATION (UNTRUSTED):\n"+recent;
-        }catch(Exception ignored){}
+        // Old unscoped history is local. Resume supplies only the verified checkpoint for this connection.
         return result;
     }
 
@@ -1871,32 +1853,6 @@ public class MainActivity extends Activity {
         return provider+"|"+connection.optString("base_url")+"|"+connection.optString("protocol")+"|"+connection.optString("auth_scope");
     }
 
-    private boolean agentSourceAllowed(String owner,String provider,String scope){
-        String identity=agentSourceIdentity(owner,provider);
-        return !identity.isEmpty()&&identity.equals(prefs.getString("ai_source_consent_v2_"+scope+"_"+owner,""));
-    }
-
-    private void changeAgentSourceAccess(String owner,String kind,String description){
-        if(!owner.equals(accountStore.activeCacheKey()))return;
-        String provider=aiConnections.selectedProvider(owner);
-        if(provider.isEmpty()){agentChooseComposerModel(owner);return;}
-        String identity=agentSourceIdentity(owner,provider);
-        String key="ai_source_consent_v2_"+kind+"_"+owner;
-        if(agentSourceAllowed(owner,provider,kind)){
-            prefs.edit().remove(key).apply();rerenderSettings();return;
-        }
-        new SheetDialog.Builder(this).setTitle("Разрешить передачу данных ИИ?")
-            .setMessage(aiConnections.displayName(provider)+" получит: "+description+
-                ". Источники других проектов требуют отдельного разрешения в разделе «Проекты». "+
-                "Это не разрешение на запись. Доступ можно отозвать здесь.")
-            .setPositiveButton("Разрешить",(dialog,which)->{
-                if(!owner.equals(accountStore.activeCacheKey())||
-                    !provider.equals(aiConnections.selectedProvider(owner))||
-                    !identity.equals(agentSourceIdentity(owner,provider)))return;
-                prefs.edit().putString(key,identity).apply();rerenderSettings();
-            }).setNegativeButton("Отмена",null).show();
-    }
-
     private void agentShowAgentSettings(String owner) {
         if(!owner.equals(accountStore.activeCacheKey()))return;
         String[] labels=app.githubble.mobile.agent.AgentPermissionPolicy.LABELS;
@@ -2089,13 +2045,12 @@ public class MainActivity extends Activity {
 
     private void agentProposeWorkspaceChange(String owner,AgentProjectStore.Project project,String request){
         if(!owner.equals(accountStore.activeCacheKey())||request.isBlank())return;
-        String provider=aiConnections.selectedProvider(owner);
         String projectId=agentProjects.projectId(owner,agentProjects.activeConversation(owner));
-        if(!agentSourceAllowed(owner,provider,"workspace")||projectId.isEmpty()||
-                !agentProjects.registry.get(owner,projectId).optBoolean("modelAccess")){
+        if(projectId.isEmpty()||!app.githubble.mobile.agent.AgentReadAccess.workspace(
+                agentProjects.registry.get(owner,projectId).optBoolean("modelAccess"),project.workspaceId)){
             new SheetDialog.Builder(this).setTitle("Работа с файлами проекта")
-                .setMessage("Разрешите передачу файлов выбранному провайдеру в настройках Hubble Agent и доступ к этому проекту в разделе «Проекты».")
-                .setPositiveButton("Настройки",(dialog,which)->navigate(this::showSettingsGitAgentWorkspace))
+                .setMessage("Выберите проект с Workspace. Если доступ модели к этому проекту отключён, его можно восстановить в разделе «Проекты и задачи».")
+                .setPositiveButton("Проекты и задачи",(dialog,which)->agentProjectHub(owner).show())
                 .setNegativeButton("Отмена",null).show();
             return;
         }
@@ -2648,24 +2603,23 @@ public class MainActivity extends Activity {
             final String model = aiConnections.model(expected, provider);
             final String credential = aiConnections.credential(expected, provider);
             final AgentProjectStore.Project activeProject = agentProjects.project(expected);
-            final boolean allowGithub=!exactText&&repair==null&&projectAccess&&!"guest".equals(expected)&&isSignedIn()
-                &&agentSourceAllowed(expected,provider,"github");
-            final boolean allowFiles=!exactText&&repair==null&&projectAccess&&agentSourceAllowed(expected,provider,"workspace");
+            final boolean allowGithub=!exactText&&repair==null&&app.githubble.mobile.agent.AgentReadAccess.github(
+                !"guest".equals(expected)&&isSignedIn(),projectAccess,activeProject.repository,message);
+            final boolean allowFiles=!exactText&&repair==null&&app.githubble.mobile.agent.AgentReadAccess.workspace(projectAccess,activeProject.workspaceId);
             final String connection=agentSourceIdentity(expected,provider);
             if(repair==null&&app.githubble.mobile.agent.IntentRouter.classify(message)==app.githubble.mobile.agent.IntentRouter.Kind.CONTINUE
                &&!allowGithub&&!allowFiles&&(!selectedProjectId.isEmpty()||!activeProject.repository.isEmpty()||!activeProject.workspaceId.isEmpty())){
                 aiRequestsInFlight.remove(expected);
                 new SheetDialog.Builder(this).setTitle("Для продолжения нужен доступ")
-                    .setMessage("Сохранённая задача не потеряна. Проверьте доступ ИИ к этому проекту и к выбранному подключению.")
-                    .setPositiveButton("Настройки",(dialog,which)->navigate(this::showSettingsGitAgentWorkspace))
+                    .setMessage("Задача сохранена. Проверьте привязку проекта, вход в GitHub или отключённый доступ модели к этому проекту.")
+                    .setPositiveButton("Проекты и задачи",(dialog,which)->agentProjectHub(expected).show())
                     .setNegativeButton("Закрыть",null).show();
                 return;
             }
             // Only turns tagged here for the same connection; no earlier tools, code or privileged context.
             final boolean plainChat=!exactText&&repair==null&&imageUri==null&&!allowGithub&&!allowFiles;
             final String plainRoute=plainChat?app.githubble.mobile.agent.PlainChatHistory.route(connection):"";
-            final JSONArray snapshot=allowGithub&&allowFiles?agentProjects.messages(expected,activeChat):
-                plainChat?agentProjects.plainChatContext(expected,activeChat,message,plainRoute):
+            final JSONArray snapshot=plainChat?agentProjects.plainChatContext(expected,activeChat,message,plainRoute):
                 new JSONArray().put(routeArgs("role","user","body",message));
             aiCanceledRequests.remove(expected);
             final long ticket = aiTicketCounter.incrementAndGet();
@@ -2688,11 +2642,7 @@ public class MainActivity extends Activity {
                         String pid=agentProjects.projectId(expected,activeChat);
                         if((allowGithub||allowFiles)&&!pid.isEmpty()&&!agentProjects.registry.get(expected,pid).optBoolean("modelAccess"))
                             throw new SecurityException("Доступ модели к проекту отозван");
-                        if(allowGithub){
-                            aiGithub.requireAccount(expected);
-                            if(!agentSourceAllowed(expected,provider,"github"))throw new SecurityException("Доступ GitHub отозван");
-                        }
-                        if(allowFiles&&!agentSourceAllowed(expected,provider,"workspace"))throw new SecurityException("Доступ к файлам отозван");
+                        if(allowGithub)aiGithub.requireAccount(expected);
                     };
                     scopeGuard.run();
                     final String context;
@@ -2711,8 +2661,8 @@ public class MainActivity extends Activity {
                     } else if(allowGithub||allowFiles){
                         context=agentContext(expected,activeProject,activeChat,message,allowGithub,allowFiles);
                     } else {
-                        context="Обычный чат: доступ к GitHub, файлам и памяти проекта не предоставлен. "+
-                            "Для работы с ними укажи настройки доступа в Hubble Agent.";
+                            context="Обычный чат без инструментов и исходников. Для GitHub укажи выбрать репозиторий или подключить GitHub. "+
+                            "Для локальных файлов укажи открыть нужный проект Workspace. Не советуй передавать ключи в чат.";
                     }
                     String response;
                     final app.githubble.mobile.agent.AgentExactTextCache exact=app.githubble.mobile.agent.AgentExactTextCache.SHARED;
@@ -10385,13 +10335,8 @@ public class MainActivity extends Activity {
                 "Поиск по перепискам и экспорт JSON","история архив диалоги чат",()->agentFeatures(owner).history()));
         sections.add(workspace);
 
-        SettingsScreen.Section rights=new SettingsScreen.Section("Что разрешено модели");
-        rights.add(SettingsScreen.Item.action(R.drawable.ic_lock,"Передача файлов Workspace",
-                agentSourceAllowed(owner,provider,"workspace")?"Разрешена · нажмите для отзыва":"Запрещена для выбранного подключения",
-                "передача файлы исходники доступ ИИ",()->changeAgentSourceAccess(owner,"workspace","файлы разрешённых локальных проектов")));
-        rights.add(SettingsScreen.Item.action(R.drawable.ic_lock,"Передача данных GitHub",
-                agentSourceAllowed(owner,provider,"github")?"Разрешена · нажмите для отзыва":"Запрещена для выбранного подключения",
-                "передача git github доступ ИИ",()->changeAgentSourceAccess(owner,"github","данные доступных репозиториев подключённых аккаунтов, в том числе приватных")));
+        workspace.note("Когда вы ставите задачу по репозиторию или Workspace, нужные данные могут быть отправлены выбранному ИИ-провайдеру. Права записи настраиваются отдельно.");
+        SettingsScreen.Section rights=new SettingsScreen.Section("Дополнительные настройки");
         rights.add(SettingsScreen.Item.toggle(R.drawable.ic_agent_extension,"Режим субагента",
                 "Второй агент проверяет ответ основного, при ошибке они исправляют её вместе. Выключено по умолчанию",
                 "субагент агент проверка оркестрация ревью",settingsPreferenceToggle("ai_subagent_"+owner,false)));

@@ -84,12 +84,13 @@ public final class AgentController {
             if(!resuming&&kind==IntentRouter.Kind.TASK&&"DONE".equals(starting.optString("state")))
                 edit(account,thread,t->{t.remove("requireBuild");t.remove("requireApk");t.remove("delivery");put(t,"goal",message);});
             host.requireDelivery(message);
-            boolean discloseHistory=allowGithub&&allowFiles&&!resuming;
+            // The chat log can resolve a user's repository choice locally, but is not sent to the model.
+            boolean discloseHistory=false;
             final String scope=AgentResumeCheckpoint.scope(connection,session.projectId,allowGithub,allowFiles);
-            org.json.JSONArray log=discloseHistory?projects.messages(account,thread):new org.json.JSONArray();
+            org.json.JSONArray log=allowGithub&&!resuming?projects.messages(account,thread):new org.json.JSONArray();
             // The context builder truncates the tail, so the host facts go first.
             String hostNote=hostFirstStep(host,run,allowGithub,kind,IntentRouter.route(message,log,host.currentRepository()));
-            context=SessionFocus.of(projects.projectForChat(account,thread),log).contextBlock()+hostNote+"\n"+context;
+            context=SessionFocus.of(projects.projectForChat(account,thread),new org.json.JSONArray()).contextBlock()+hostNote+"\n"+context;
             int toolsBefore=toolsUsed(account,thread);
             AgentLoop.Outcome outcome=executeLoop(session,message,context,transport,broker,run::round,discloseHistory,scope,resuming,allowGithub,language);
             if(kind==IntentRouter.Kind.TASK&&!outcome.budgetExhausted&&toolsUsed(account,thread)==toolsBefore&&promisesWithoutAction(outcome.answer))

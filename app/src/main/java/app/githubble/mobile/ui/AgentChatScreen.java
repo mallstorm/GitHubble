@@ -145,6 +145,12 @@ public final class AgentChatScreen {
         if(project.workspaceId!=null&&!project.workspaceId.isEmpty())scope+=" · Workspace";
         TextView sub=label(scope,12,false,muted);sub.setSingleLine();sub.setEllipsize(TextUtils.TruncateAt.END);
         titleBox.addView(sub);
+        if(connected&&(!project.repository.isEmpty()||(project.workspaceId!=null&&!project.workspaceId.isEmpty()))){
+            TextView disclosure=label("Данные задачи → выбранный ИИ",10,false,muted);
+            disclosure.setSingleLine();disclosure.setEllipsize(TextUtils.TruncateAt.END);
+            disclosure.setContentDescription("При работе с проектом нужные данные могут передаваться "+providerLabel+".");
+            titleBox.addView(disclosure);
+        }
         titleBox.setOnClickListener(v->actions.newProject());
         LinearLayout.LayoutParams titleLp=new LinearLayout.LayoutParams(0,-2,1);titleLp.leftMargin=dp(10);
         top.addView(titleBox,titleLp);
