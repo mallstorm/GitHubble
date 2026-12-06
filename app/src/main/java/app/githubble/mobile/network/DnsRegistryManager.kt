@@ -89,7 +89,10 @@ object DnsRegistryManager {
 
     private val registryClient by lazy {
         OkHttpClient.Builder()
-            .dns { host -> NetworkDnsPolicy.requirePublicDiagnosticAddresses(Dns.SYSTEM.lookup(host)) }
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<java.net.InetAddress> =
+                    NetworkDnsPolicy.requirePublicDiagnosticAddresses(Dns.SYSTEM.lookup(hostname))
+            })
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .callTimeout(15, TimeUnit.SECONDS)
