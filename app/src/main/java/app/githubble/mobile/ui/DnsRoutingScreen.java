@@ -34,18 +34,18 @@ import java.util.concurrent.Executor;
 public final class DnsRoutingScreen {
     private static final String[] MODES={"system","smart","doh","dot"};
     private static final String[] MODE_TITLES={"Системный","Умный","DoH","DoT"};
-    private static final String[] TABS={"Обзор","Профили","Диагностика"};
     private final Activity activity;
     private final GitAgentUi ui;
     private final Executor executor;
     private Dialog dialog;
-    private LinearLayout tabs, page, progressRow;
+    private LinearLayout page, progressRow;
     private ScrollView scroll;
     private TextView status;
-    private int tab, profileLimit=12;
+    private int profileLimit=12;
+    private boolean mineOpen=true, catalogOpen=false, diagnosticsOpen=false;
+    private String expandedProfile="";
     private boolean busy;
     private String service="", domain="api.github.com", diagnosticNote="";
-    private int profileFilter=0;
     private DnsProbeResult probe;
 
     public DnsRoutingScreen(Activity activity, GitAgentUi ui, Executor executor) {
@@ -70,10 +70,6 @@ public final class DnsRoutingScreen {
         titleStack.setPadding(dp(10),0,0,0);
         header.addView(titleStack,new LinearLayout.LayoutParams(0,-2,1));
         titleStack.addView(ui.label("DNS и маршруты",18,true));
-        tabs=ui.row();
-        tabs.setPadding(dp(8),0,dp(8),0);
-        root.addView(tabs,new LinearLayout.LayoutParams(-1,-2));
-
         progressRow=ui.row();
         progressRow.setPadding(dp(16),dp(6),dp(16),dp(6));
         ProgressBar progress=new ProgressBar(activity,null,android.R.attr.progressBarStyleSmall);
@@ -157,6 +153,9 @@ public final class DnsRoutingScreen {
     }
     /** Tight visuals, without reducing usable touch height below 48 dp. */
     private void row(LinearLayout parent,String title,String detail,Runnable click){
+        row(parent,title,detail,click,"›");
+    }
+    private void row(LinearLayout parent,String title,String detail,Runnable click,String indicator){
         LinearLayout touch=ui.row();
         touch.setPadding(dp(8),dp(3),dp(8),dp(3));
         touch.setMinimumHeight(dp(48));
@@ -169,7 +168,7 @@ public final class DnsRoutingScreen {
         }
         touch.addView(words,new LinearLayout.LayoutParams(0,-2,1));
         if(click!=null){
-            touch.addView(muted("›",18));
+            touch.addView(muted(indicator,18));
             touch.setContentDescription(title+(detail.isEmpty()?"":". "+detail));
             touch.setEnabled(!busy);touch.setFocusable(true);
             touch.setOnClickListener(v->{if(!busy)click.run();});
@@ -186,38 +185,45 @@ public final class DnsRoutingScreen {
     private void render(boolean top){
         if(!showing())return;
         int y=top?0:scroll.getScrollY();
-        tabs.removeAllViews();
-        for(int i=0;i<TABS.length;i++){
-            final int index=i;
-            TextView b=control(TABS[i],i==tab,()->{tab=index;render(true);});
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,1);
-            p.setMarginStart(dp(2));p.setMarginEnd(dp(2));tabs.addView(b,p);
-        }
         progressRow.setVisibility(busy?View.VISIBLE:View.GONE);
         page.removeAllViews();
         DnsSettings cfg=AiNetwork.dnsSettings();
         DnsRegistrySnapshot registry=AiNetwork.dnsProfiles();
-        if(tab==0) overview(cfg,registry);
-        else if(tab==1) profiles(registry);
-        else diagnostics();
+        overview(cfg);
+        LinearLayout mine=section("Мои DNS",registry.getLocalProfiles().size()+" · Свои профили",mineOpen,
+                ()->{mineOpen=!mineOpen;render(false);});
+        if(mineOpen) profiles(mine,registry,cfg,false);
+        LinearLayout catalog=section("Каталог",registry.getRemoteProfiles().size()+" · Готовые профили",catalogOpen,
+                ()->{catalogOpen=!catalogOpen;render(false);});
+        if(catalogOpen) profiles(catalog,registry,cfg,true);
+        DnsRoutingSnapshot snapshot=AiNetwork.dnsRoutes();
+        LinearLayout diagnostic=section("Диагностика",networkName(snapshot.getNetworkKey())+" · По сервисам и доменам",diagnosticsOpen,
+                ()->{diagnosticsOpen=!diagnosticsOpen;render(false);});
+        if(diagnosticsOpen) diagnostics(diagnostic);
         scroll.post(()->scroll.scrollTo(0,y));
     }
-    private void overview(DnsSettings cfg,DnsRegistrySnapshot registry){
-        LinearLayout modeGroup=group(page,"Режим DNS");
+    private LinearLayout section(String title,String hint,boolean open,Runnable toggle){
+        LinearLayout box=ui.column();
+        box.setPadding(dp(4),0,dp(4),open?dp(4):0);
+        box.setBackground(ui.shape(mix(ui.background,ui.primary,.04f),12,ui.line));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
+        p.bottomMargin=dp(6);page.addView(box,p);
+        if(toggle!=null)row(box,title,hint,toggle,open?"⌄":"›");
+        else{
+            TextView label=ui.label(title,15,true);
+            label.setPadding(dp(8),dp(8),dp(8),dp(2));label.setAccessibilityHeading(true);
+            box.addView(label);
+        }
+        return box;
+    }
+    private void overview(DnsSettings cfg){
+        LinearLayout modeGroup=section("Текущий DNS","",true,null);
         int mode=0;for(int i=0;i<MODES.length;i++)if(MODES[i].equals(cfg.getMode()))mode=i;
+        line(modeGroup,"Режим DNS");
         buttons(modeGroup,MODE_TITLES,mode,i->chooseMode(cfg,i));
-        if(mode==0)line(modeGroup,"DNS Android · только для запросов GitHubble");
-        if(mode==1)line(modeGroup,"Smart: при сбое возможен переход на системный DNS");
-        if(mode>=2)row(modeGroup,"Изменить адрес",cfg.getEndpoint(),()->chooseMode(cfg,"dot".equals(cfg.getMode())?3:2));
-        DnsRoutingSnapshot snapshot=AiNetwork.dnsRoutes();
-        Map<String,List<DnsRouteView>> services=routesByService(snapshot);
-        int checked=0;
-        for(List<DnsRouteView> rows:services.values())if(rows.stream().anyMatch(r->r.getSuccessRate()!=null))checked++;
-        LinearLayout summary=group(page,"Сеть · "+networkName(snapshot.getNetworkKey()));
-        row(summary,"Маршруты по сервисам",services.isEmpty()?"Измерений пока нет":checked+" из "+services.size()+" с измерениями",
-                ()->{tab=2;render(true);});
-        row(summary,"Профили DNS","Свои: "+registry.getLocalProfiles().size()+" · Каталог: "+registry.getRemoteProfiles().size(),
-                ()->{tab=1;render(true);});
+        if(mode==0)line(modeGroup,"Активен системный DNS · только в GitHubble");
+        if(mode==1)line(modeGroup,"Smart выбирает DNS автоматически. Резерв — системный DNS.");
+        if(mode>=2)row(modeGroup,"Активный адрес",cfg.getEndpoint(),()->chooseMode(cfg,"dot".equals(cfg.getMode())?3:2));
     }
     private void chooseMode(DnsSettings current,int index){
         if(busy)return;
@@ -232,24 +238,55 @@ public final class DnsRoutingScreen {
         diagnosticNote="";probe=null;render(false);
     }
 
-    private void profiles(DnsRegistrySnapshot registry){
-        LinearLayout list=group(page,"");
-        buttons(list,new String[]{"Все","Свои","Каталог"},profileFilter,i->{profileFilter=i;profileLimit=12;render(true);});
-        row(list,"Добавить свой профиль","DoH или DoT",()->profileForm(null));
-        String catalogue=registry.getRemoteUrl().isBlank()?"Отключён":
-                registry.getLastError()!=null&&!registry.getLastError().isBlank()?"Не обновился":
-                registry.getLastUpdatedAt()>0?"Обновлён "+formatTime(registry.getLastUpdatedAt()):"Не загружен";
-        row(list,"Источник каталога",catalogue,()->catalogueDetails(registry));
-        List<DnsProfile> profiles=new ArrayList<>();
-        if(profileFilter!=2)profiles.addAll(registry.getLocalProfiles());
-        if(profileFilter!=1)profiles.addAll(registry.getRemoteProfiles());
-        if(profiles.isEmpty())line(list,"Нет профилей");
-        for(int i=0;i<Math.min(profileLimit,profiles.size());i++){
-            DnsProfile p=profiles.get(i);
-            row(list,p.getName(),p.getMode().toUpperCase(Locale.ROOT)+" · "+("local".equals(p.getSource())?"Свой":"Каталог")
-                    +(p.getEnabled()?"":" · Выключен"),()->profileDetails(p));
+    private void profiles(LinearLayout list,DnsRegistrySnapshot registry,DnsSettings settings,boolean remote){
+        if(!remote)row(list,"Добавить свой профиль","DoH или DoT",()->profileForm(null));
+        else{
+            String state=registry.getRemoteUrl().isBlank()?"Отключён":
+                    registry.getLastError()!=null&&!registry.getLastError().isBlank()?"Не обновился":
+                    registry.getLastUpdatedAt()>0?"Обновлён "+formatTime(registry.getLastUpdatedAt()):"Не загружен";
+            row(list,"Источник каталога",state,()->catalogueDetails(registry));
         }
-        if(profileLimit<profiles.size())action(list,"Показать ещё ("+(profiles.size()-profileLimit)+")",()->{profileLimit+=12;render(false);});
+        List<DnsProfile> items=remote?registry.getRemoteProfiles():registry.getLocalProfiles();
+        if(items.isEmpty())line(list,"Нет профилей");
+        int shown=remote?Math.min(profileLimit,items.size()):items.size();
+        for(int i=0;i<shown;i++){
+            DnsProfile p=items.get(i);
+            boolean active=p.getMode().equals(settings.getMode())&&p.getEndpoint().equals(settings.getEndpoint());
+            boolean expanded=p.getId().equals(expandedProfile);
+            String subtitle=p.getMode().toUpperCase(Locale.ROOT)+(active?" · Применён":"")+(p.getEnabled()?"":" · Выключен в Smart");
+            row(list,p.getName(),subtitle,()->{expandedProfile=expanded?"":p.getId();render(false);},expanded?"⌄":"›");
+            if(expanded){
+                line(list,p.getEndpoint());
+                buttons(list,new String[]{"Проверить этот DNS","Применить"},-1,which->{
+                    if(busy)return;
+                    if(which==0) checkProfile(p);else applyProfile(p);
+                });
+                row(list,"Параметры профиля","Домены и сервисы в Smart",()->profileDetails(p));
+            }
+        }
+        if(shown<items.size())action(list,"Показать ещё ("+(items.size()-shown)+")",()->{profileLimit+=12;render(false);});
+    }
+    private void applyProfile(DnsProfile p){
+        try{
+            // Pin mode and address only. Catalogue domain rules apply in Smart mode.
+            saveMode(p.getMode(),p.getEndpoint());
+            render(true);
+            android.widget.Toast.makeText(activity,"DNS применён: "+p.getName(),android.widget.Toast.LENGTH_SHORT).show();
+        }catch(IllegalArgumentException ex){problem("Не удалось применить адрес DNS");}
+    }
+    private void checkProfile(DnsProfile p){
+        async("Проверка "+p.getName()+"…",()->AiNetwork.dnsProbeResolver(p.getMode(),p.getEndpoint(),"api.github.com"),r->{
+            String result=(r.getOk()?"DNS ответил":"DNS не прошёл проверку")+" · "+r.getLatencyMs()+" мс"
+                    +"\nКонтрольный домен: "+r.getHostname();
+            if(r.getOk()){
+                List<String> values=r.getAddresses();
+                result+="\n"+String.join(" · ",values.subList(0,Math.min(6,values.size())));
+            }else if(r.getError()!=null)result+="\n"+safeReason(r.getError());
+            SheetDialog.Builder details=new SheetDialog.Builder(activity).setTitle(p.getName())
+                    .setMessage(result+"\nТекущий DNS не изменён.").setNegativeButton("Закрыть",null);
+            if(r.getOk())details.setPositiveButton("Применить",(d,w)->applyProfile(p));
+            details.show();
+        });
     }
     private void catalogueDetails(DnsRegistrySnapshot registry){
         String safe=registry.getRemoteUrl().split("[?#]",2)[0];
@@ -297,10 +334,10 @@ public final class DnsRoutingScreen {
                 }).setNegativeButton("Отмена",null).show();
     }
 
-    private void diagnostics(){
+    private void diagnostics(LinearLayout parent){
         DnsRoutingSnapshot snapshot=AiNetwork.dnsRoutes();
         Map<String,List<DnsRouteView>> routes=routesByService(snapshot);
-        LinearLayout checks=group(page,"DNS · TLS · HTTPS");
+        LinearLayout checks=group(parent,"DNS · TLS · HTTPS");
         if(!diagnosticNote.isEmpty())line(checks,diagnosticNote);
         row(checks,service.isEmpty()?"Все сервисы":serviceName(service),"Сервис для проверки",()->servicePicker(routes));
         action(checks,service.isEmpty()?"Проверить маршруты":"Проверить этот сервис",()->
@@ -310,15 +347,15 @@ public final class DnsRoutingScreen {
                 ()->{if(probe==null)domainForm();else showProbe();});
         if("offline".equals(snapshot.getNetworkKey()))line(checks,"Нет подключения к сети");
         if(routes.isEmpty())line(checks,"Нет профилей для проверки");
-        if(!service.isEmpty()&&routes.containsKey(service))routeRows(routes.get(service));
+        if(!service.isEmpty()&&routes.containsKey(service))routeRows(parent,routes.get(service));
         else if(service.isEmpty()&&!routes.isEmpty()){
-            LinearLayout list=group(page,"Результаты по сервисам");
+            LinearLayout list=group(parent,"Результаты по сервисам");
             for(Map.Entry<String,List<DnsRouteView>> e:routes.entrySet()){
                 DnsRouteView r=preferred(e.getValue());
-                row(list,serviceName(e.getKey()),r==null?"Нет данных":routeLabel(r),()->{service=e.getKey();render(true);});
+                row(list,serviceName(e.getKey()),r==null?"Нет данных":routeLabel(r),()->{service=e.getKey();render(false);});
             }
         }
-        line(page,"Проверка сети, не подписки или доступа к модели.");
+        line(parent,"Проверка сети, не подписки или доступа к модели.");
     }
     private void domainForm(){
         fields("Домен для DNS-проверки",new String[]{"Имя без https:// и пути"},new String[]{domain},v->{
@@ -336,8 +373,8 @@ public final class DnsRoutingScreen {
         new SheetDialog.Builder(activity).setTitle("DNS-проверка домена").setMessage(result)
                 .setPositiveButton("Закрыть",null).setNeutralButton("Новый домен",(d,w)->domainForm()).show();
     }
-    private void routeRows(List<DnsRouteView> rows){
-        LinearLayout list=group(page,"Кандидаты DNS");
+    private void routeRows(LinearLayout parent,List<DnsRouteView> rows){
+        LinearLayout list=group(parent,"Кандидаты DNS");
         int count=Math.min(8,rows.size());
         for(int i=0;i<count;i++){
             DnsRouteView r=rows.get(i);
@@ -355,7 +392,7 @@ public final class DnsRoutingScreen {
     private void servicePicker(Map<String,List<DnsRouteView>> routes){
         List<String> ids=new ArrayList<>();ids.add("");ids.addAll(routes.keySet());
         String[] labels=ids.stream().map(id->id.isEmpty()?"Все сервисы":serviceName(id)).toArray(String[]::new);
-        new SheetDialog.Builder(activity).setTitle("Сервис для диагностики").setItems(labels,(d,i)->{service=ids.get(i);render(true);})
+        new SheetDialog.Builder(activity).setTitle("Сервис для диагностики").setItems(labels,(d,i)->{service=ids.get(i);render(false);})
                 .setNegativeButton("Закрыть",null).show();
     }
     private static Map<String,List<DnsRouteView>> routesByService(DnsRoutingSnapshot snapshot){

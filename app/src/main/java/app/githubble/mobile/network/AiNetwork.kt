@@ -33,7 +33,16 @@ object AiNetwork {
     @JvmStatic fun publishDnsRoutes() = DnsHealthEngine.publishSnapshot()
     @JvmStatic fun dnsProbe(host: String): DnsProbeResult {
         val hostname = NetworkDnsPolicy.publicDiagnosticHost(host)
-        val result = NetworkDnsPolicy.probe(hostname)
+        return validatedProbe(NetworkDnsPolicy.probe(hostname))
+    }
+    /** Tests the exact fixed resolver selected by Apply without writing settings. */
+    @JvmStatic fun dnsProbeResolver(mode: String, endpoint: String, host: String): DnsProbeResult {
+        val settings = NetworkDnsPolicy.normalize(mode,endpoint)
+        require(settings.mode==NetworkDnsPolicy.MODE_DOH || settings.mode==NetworkDnsPolicy.MODE_DOT)
+        val hostname = NetworkDnsPolicy.publicDiagnosticHost(host)
+        return validatedProbe(NetworkDnsPolicy.probe(settings.mode,settings.endpoint,hostname))
+    }
+    private fun validatedProbe(result: DnsProbeResult): DnsProbeResult {
         if (!result.ok) return result
         val isPublic = result.addresses.all { address ->
             runCatching { NetworkDnsPolicy.isPublicAddress(java.net.InetAddress.getByName(address)) }.getOrDefault(false)

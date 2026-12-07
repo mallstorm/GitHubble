@@ -448,33 +448,60 @@ public final class AgentChatUiInstrumentation extends Instrumentation {
   }
 
   /** Exercise the actual pre-send classifier on Android ICU, not only on a host JVM. */
-  private void verifyDnsRoutingScreen(Activity app) {
+  private void verifyDnsRoutingScreen(Activity activity) {
     main(() -> {
-      android.app.Dialog dialog = new app.githubble.mobile.ui.DnsRoutingScreen(app,
-          new app.githubble.mobile.ui.GitAgentUi(app, android.graphics.Color.WHITE),
-          Runnable::run).show();
+      app.githubble.mobile.network.AiNetwork.initialize(activity);
+      app.githubble.mobile.network.DnsSettings previous = app.githubble.mobile.network.AiNetwork.dnsSettings();
+      String name = "DNS Emulator Fixture";
+      String endpoint = "https://dns.example.com/dns-query";
+      java.util.ArrayDeque<Runnable> tasks = new java.util.ArrayDeque<>();
+      android.app.Dialog dialog = null;
+      app.githubble.mobile.network.AiNetwork.save("system","");
+      app.githubble.mobile.network.AiNetwork.upsertDns("",name,"doh",endpoint,"","");
       try {
+        dialog = new app.githubble.mobile.ui.DnsRoutingScreen(activity,
+            new app.githubble.mobile.ui.GitAgentUi(activity, android.graphics.Color.WHITE),
+            tasks::addLast).show();
         View root = dialog.getWindow().getDecorView();
-        check(find(root, "Режим DNS") != null, "DNS overview missing");
-        View overviewRow = find(root, "Маршруты по сервисам");
-        check(overviewRow != null && overviewRow.getParent().getParent() instanceof View,
-            "Compact route row missing");
-        View touch = (View) overviewRow.getParent().getParent();
-        check(touch.isClickable() && touch.getMinimumHeight() >=
-            Math.round(48 * app.getResources().getDisplayMetrics().density),
-            "Compact row lost accessible touch target");
-        check(find(root, "Открыть диагностику") == null && find(root, "Управлять профилями") == null,
-            "Redundant full-width overview controls returned");
-        check(find(root, "Диагностика").performClick(), "DNS diagnostics tab did not open");
-        check(find(root, "Проверка домена") != null || find(root, "Проверить домен") != null,
-            "DNS domain action missing");
-        check(find(root, "Профили").performClick(), "DNS profiles tab did not open");
-        check(find(root, "Добавить свой профиль") != null, "DNS add profile action missing");
-        check(find(root, "Источник каталога") != null, "DNS catalogue settings missing");
+        tasks.removeFirst().run(); // Local snapshot only.
+        check(find(root, "Текущий DNS") != null, "DNS current section missing");
+        check(find(root, "Мои DNS") != null && find(root, "Добавить свой профиль") != null,
+            "DNS local profiles section missing");
+        check(find(root,"Источник каталога") == null, "Catalogue not collapsed initially");
+        clickDns(root,"Каталог");
+        check(find(root,"Источник каталога") != null, "Catalogue section did not open");
+        clickDns(root,"Диагностика");
+        check(find(root,"Проверить домен") != null, "Diagnostics section did not open");
+        clickDns(root,name);
+        TextView checkButton = (TextView) find(root,"Проверить этот DNS");
+        check(checkButton != null && checkButton.getMinHeight() >=
+            Math.round(48 * activity.getResources().getDisplayMetrics().density),
+            "DNS check button is missing or too small");
+        clickDns(root,"Применить");
+        check(endpoint.equals(app.githubble.mobile.network.AiNetwork.dnsSettings().getEndpoint()),
+            "Apply did not pin the resolver");
+        check(find(root,"DOH · Применён") != null, "Applied profile is not marked");
+        app.githubble.mobile.network.AiNetwork.save("system","");
+        int queued = tasks.size();
+        clickDns(root,"Проверить этот DNS");
+        check(tasks.size() == queued + 1, "Checking did not enqueue a resolver request");
+        check("system".equals(app.githubble.mobile.network.AiNetwork.dnsSettings().getMode()),
+            "Checking unexpectedly changed active DNS");
+        tasks.clear(); // No live network in this instrumented UI test.
       } finally {
-        dialog.dismiss();
+        if(dialog != null)dialog.dismiss();
+        for(app.githubble.mobile.network.DnsProfile profile:app.githubble.mobile.network.AiNetwork.dnsProfiles().getLocalProfiles())
+          if(name.equals(profile.getName()))app.githubble.mobile.network.AiNetwork.removeDns(profile.getId());
+        app.githubble.mobile.network.AiNetwork.save(previous.getMode(),previous.getEndpoint());
       }
     });
+  }
+
+  private static void clickDns(View root,String label) {
+    View target=find(root,label);
+    while(target!=null&&!target.isClickable()&&target.getParent() instanceof View)
+      target=(View)target.getParent();
+    check(target!=null&&target.isClickable()&&target.performClick(),"DNS control not clickable: "+label);
   }
 
   private static void verifyRepositoryQuestionDispatch() {
