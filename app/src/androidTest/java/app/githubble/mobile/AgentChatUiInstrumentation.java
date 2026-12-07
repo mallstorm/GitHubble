@@ -456,6 +456,15 @@ public final class AgentChatUiInstrumentation extends Instrumentation {
       try {
         View root = dialog.getWindow().getDecorView();
         check(find(root, "Режим DNS") != null, "DNS overview missing");
+        View overviewRow = find(root, "Маршруты по сервисам");
+        check(overviewRow != null && overviewRow.getParent().getParent() instanceof View,
+            "Compact route row missing");
+        View touch = (View) overviewRow.getParent().getParent();
+        check(touch.isClickable() && touch.getMinimumHeight() >=
+            Math.round(48 * app.getResources().getDisplayMetrics().density),
+            "Compact row lost accessible touch target");
+        check(find(root, "Открыть диагностику") == null && find(root, "Управлять профилями") == null,
+            "Redundant full-width overview controls returned");
         check(find(root, "Диагностика").performClick(), "DNS diagnostics tab did not open");
         check(find(root, "Проверка домена") != null || find(root, "Проверить домен") != null,
             "DNS domain action missing");
