@@ -423,6 +423,38 @@ public final class GitHubApiClient {
     }
   }
 
+  /** GitHub Contents raw bytes, bounded and bound to a single active account. */
+  public byte[] readRepositoryFile(String repository,String ref,String path,int maxBytes) throws Exception {
+    if(repository==null || !repository.matches("[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}") ||
+       ref==null || ref.isEmpty() || path==null || path.isEmpty() ||
+       maxBytes<1 || maxBytes>12*1024*1024)
+      throw new IllegalArgumentException("Некорректная ссылка на файл");
+    for(String part:path.split("/",-1))
+      if(part.isEmpty() || ".".equals(part) || "..".equals(part) || part.indexOf('\\')>=0)
+        throw new IllegalArgumentException("Некорректный путь файла");
+    String url="https://api.github.com/repos/"+repository+"/contents/"+
+        android.net.Uri.encode(path,"/")+"?ref="+android.net.Uri.encode(ref);
+    GitHubSession session=capture();
+    HttpURLConnection connection=open("GET",url,session,true);
+    connection.setRequestProperty("Accept","application/vnd.github.raw+json");
+    try {
+      int status=connection.getResponseCode();
+      requireCurrent(session);
+      updateRateLimit(connection);
+      if(status!=200)throw new ApiException(status,"GitHub Contents HTTP "+status,resetEpochSeconds);
+      if(connection.getContentLengthLong()>maxBytes)throw new IOException("Файл превышает лимит предпросмотра");
+      try(InputStream in=connection.getInputStream();ByteArrayOutputStream result=new ByteArrayOutputStream()) {
+        byte[] chunk=new byte[8192]; int n,total=0;
+        while((n=in.read(chunk))!=-1){
+          requireCurrent(session);total+=n;
+          if(total>maxBytes)throw new IOException("Файл превышает лимит предпросмотра");
+          result.write(chunk,0,n);
+        }
+        requireCurrent(session);return result.toByteArray();
+      }
+    } finally {connection.disconnect();}
+  }
+
   /** Stream a pinned repository zipball. The GitHub credential is never forwarded to codeload. */
   public void downloadZipball(String repository,String sha,File target,long maxBytes,Runnable guard)throws Exception {
     app.githubble.mobile.agent.AgentGitWorkspace.validateRepository(repository,"main");

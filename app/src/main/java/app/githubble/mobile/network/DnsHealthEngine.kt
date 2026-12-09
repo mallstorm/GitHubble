@@ -185,15 +185,16 @@ object DnsHealthEngine {
         profile: DnsProfile,
         fallbackHost: String
     ) {
-        val host = profile.probeHosts[service]?.firstOrNull()?.ifBlank { null } ?: fallbackHost
+        val rawHost = profile.probeHosts[service]?.firstOrNull()?.ifBlank { null } ?: fallbackHost
         var dnsMs: Long? = null
         var tlsMs: Long? = null
         var httpMs: Long? = null
         try {
+            val host = NetworkDnsPolicy.publicDiagnosticHost(rawHost)
             val dnsStarted = System.nanoTime()
-            val addresses = NetworkDnsPolicy.lookupForProfile(profile, host)
+            val answers = NetworkDnsPolicy.lookupForProfile(profile, host)
             dnsMs = elapsedMs(dnsStarted)
-            require(addresses.isNotEmpty()) { "DNS не вернул адрес" }
+            val addresses = NetworkDnsPolicy.requirePublicDiagnosticAddresses(answers)
 
             val tlsStarted = System.nanoTime()
             probeTls(host, addresses)
@@ -203,6 +204,7 @@ object DnsHealthEngine {
             probeHttps(host, addresses)
             httpMs = elapsedMs(httpStarted)
 
+            if (DnsRegistryManager.profileById(profile.id) != profile) return
             DnsRouteStore.record(
                 network, service, profile.id, true,
                 dnsMs = dnsMs, tlsMs = tlsMs, httpMs = httpMs
@@ -211,6 +213,7 @@ object DnsHealthEngine {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            if (DnsRegistryManager.profileById(profile.id) != profile) return
             DnsRouteStore.record(
                 network, service, profile.id, false,
                 dnsMs = dnsMs, tlsMs = tlsMs, httpMs = httpMs,
@@ -227,17 +230,18 @@ object DnsHealthEngine {
         var last: Exception? = null
         for (address in addresses.take(3)) {
             try {
-                val raw = Socket()
-                raw.connect(InetSocketAddress(address, 443), 4_000)
-                raw.soTimeout = 4_000
-                val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
-                    .createSocket(raw, host, 443, true) as SSLSocket
-                tls.use {
-                    val params = it.sslParameters
-                    params.endpointIdentificationAlgorithm = "HTTPS"
-                    params.serverNames = listOf(SNIHostName(host))
-                    it.sslParameters = params
-                    it.startHandshake()
+                Socket().use { raw ->
+                    raw.connect(InetSocketAddress(address, 443), 4_000)
+                    raw.soTimeout = 4_000
+                    val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                        .createSocket(raw, host, 443, true) as SSLSocket
+                    tls.use {
+                        val params = it.sslParameters
+                        params.endpointIdentificationAlgorithm = "HTTPS"
+                        params.serverNames = listOf(SNIHostName(host))
+                        it.sslParameters = params
+                        it.startHandshake()
+                    }
                 }
                 return
             } catch (e: Exception) {

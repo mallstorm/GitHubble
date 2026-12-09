@@ -49,7 +49,7 @@ public final class HomeScreen {
         void openExplore();
         void openAllSections();
         boolean toggleRecommendedFavorite(String fullName);
-        void openActivityItem(String repo, String kind, int number);
+        void openActivityItem(String repo, String kind, int number, String sha);
         void refreshDashboard();
     }
 
@@ -72,7 +72,9 @@ public final class HomeScreen {
         public final String updated;
         public final String kind;
         public final int number;
-        public ActivityPreview(String repo, String title, String updated, String kind, int number) {
+        public final String sha;
+        public ActivityPreview(String repo, String title, String updated, String kind, int number, String sha) {
+            this.sha = sha == null ? "" : sha;
             this.repo = repo == null ? "" : repo;
             this.title = title == null ? "" : title;
             this.updated = updated == null ? "" : updated;
@@ -591,7 +593,7 @@ public final class HomeScreen {
         arrow.setGravity(Gravity.CENTER);
         arrow.setTextColor(palette.muted);
         row.addView(arrow,new LinearLayout.LayoutParams(dp(17),dp(42)));
-        row.setOnClickListener(v->actions.openActivityItem(event.repo,event.kind,event.number));
+        row.setOnClickListener(v->actions.openActivityItem(event.repo,event.kind,event.number,event.sha));
         list.addView(row,new LinearLayout.LayoutParams(-1,dp(49)));
     }
 
