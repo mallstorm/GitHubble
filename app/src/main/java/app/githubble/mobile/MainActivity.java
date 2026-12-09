@@ -3182,8 +3182,9 @@ public class MainActivity extends Activity {
             @Override public void openAllSections() {
                 HomeScreen.showAllSections(MainActivity.this, palette, this);
             }
-            @Override public void openActivityItem(String repo, String kind, int number) {
-                if ("Issue".equals(kind) && number > 0 && repo.contains("/")) navigate(() -> showIssueDetail(repo, number));
+            @Override public void openActivityItem(String repo, String kind, int number, String sha) {
+                if ("Commit".equals(kind) && CommitDetailController.validRepository(repo) && CommitDetailController.validSha(sha)) navigate(() -> showCommitDetail(repo,sha));
+                else if ("Issue".equals(kind) && number > 0 && repo.contains("/")) navigate(() -> showIssueDetail(repo, number));
                 else if ("PullRequest".equals(kind) && number > 0 && repo.contains("/")) navigate(() -> showPullDetail(repo, number));
                 else if (repo.contains("/")) navigate(() -> showRepository(repo));
                 else navigate(MainActivity.this::showNotifications);
@@ -3232,7 +3233,7 @@ public class MainActivity extends Activity {
                     activityPreview.add(new HomeScreen.ActivityPreview(
                             event.optString("repo", ""), event.optString("title", "Событие GitHub"),
                             formatGitHubDate(event.optString("updated_at", "")),
-                            event.optString("kind", "Event"), event.optInt("number", 0)));
+                            event.optString("kind", "Event"), event.optInt("number", 0), event.optString("sha","")));
                 }
             } catch (Exception ignored) {}
         }
@@ -4446,8 +4447,7 @@ public class MainActivity extends Activity {
                     ScrollView scroll=new ScrollView(this);scroll.addView(message);
                     SheetDialog.Builder dialog=new SheetDialog.Builder(this)
                             .setTitle("CI Doctor · #"+runId).setView(scroll)
-                            .setPositiveButton("GitHub Actions",(d,w)->openWeb(
-                                    "https://github.com/"+repository+"/actions/runs/"+runId))
+                            .setPositiveButton("Запуск Actions",(d,w)->navigate(()->showBuildRunDetail(repository,runId)))
                             .setNegativeButton("Закрыть",null);
                     AgentProjectStore.Project project=agentProjects.project(account);
                     if(advice.sourceFixable&&("failure".equals(conclusion)||"timed_out".equals(conclusion))
@@ -4497,6 +4497,12 @@ public class MainActivity extends Activity {
                             run.optString("head_branch","")+" · "+
                             shortSha(run.optString("head_sha",""))+"\nЗапуск: "+
                             formatGitHubDate(run.optString("created_at","")),12,false));
+                    String headSha=run.optString("head_sha","");
+                    if(CommitDetailController.validSha(headSha)){
+                        Button commit=compactButton("Открыть коммит");
+                        commit.setOnClickListener(v->navigate(()->showCommitDetail(full,headSha)));
+                        destination.addView(commit,new LinearLayout.LayoutParams(-1,dp(48)));
+                    }
                     String conclusion=run.optString("conclusion","");
                     if("failure".equals(conclusion)||"timed_out".equals(conclusion)){
                         Button doctor=compactButton("CI Doctor  ·  Разобрать ошибку");
@@ -4517,6 +4523,12 @@ public class MainActivity extends Activity {
                                     step.optString("conclusion",step.optString("status","")),11,false);
                             line.setTextColor(MUTED);row.addView(line);
                         }
+                        long jobId=job.optLong("id",0);
+                        if(jobId>0){
+                            Button log=compactButton("Журнал задания");
+                            log.setOnClickListener(v->navigate(()->showNativeJobLog(full,runId,jobId)));
+                            row.addView(log,new LinearLayout.LayoutParams(-1,dp(44)));
+                        }
                         card(row);
                     }
                     sectionTitle("Артефакты · "+details.artifacts.length(),null);
@@ -4528,7 +4540,7 @@ public class MainActivity extends Activity {
                         destination.addView(download,new LinearLayout.LayoutParams(-1,dp(48)));
                     }
                     if(details.partial)card(text("Список заданий или артефактов неполный.",12,false));
-                    Button web=compactButton("Открыть полный журнал GitHub");
+                    Button web=compactButton("Открыть GitHub в браузере");
                     web.setOnClickListener(v->openWeb(run.optString("html_url",
                             "https://github.com/"+full+"/actions/runs/"+runId)));
                     destination.addView(web,new LinearLayout.LayoutParams(-1,dp(48)));
@@ -5175,7 +5187,7 @@ public class MainActivity extends Activity {
         TextView status=text(closed?"Закрыт":"Активен",11,true);status.setTextColor(closed?MUTED:GREEN);head.addView(status);row.addView(head);
         if(!description.isEmpty()){TextView d=text(description,12,false);d.setTextColor(MUTED);row.addView(d);}
         TextView meta=text("Элементов: "+items+" · обновлён "+formatGitHubDate(project.optString("updatedAt","")),11,false);meta.setTextColor(MUTED);row.addView(meta);
-        final String projectId=project.optString("id","");if(!projectId.isEmpty())row.setOnClickListener(v->navigate(()->boardTools.project(projectId,title)));else if(!url.isEmpty())row.setOnClickListener(v->openWeb(url));card(row);
+        final String projectId=project.optString("id","");if(!projectId.isEmpty())row.setOnClickListener(v->navigate(()->boardTools.project(projectId,title)));else if(!url.isEmpty())row.setOnClickListener(v->openCheckDestination(url));card(row);
     }
 
     private void showAccountActivity(){
@@ -5477,7 +5489,7 @@ public class MainActivity extends Activity {
         TextView icon=text("</>",13,true);icon.setTextColor(BLUE);icon.setGravity(Gravity.CENTER);icon.setBackground(round(SUBTLE,10,BORDER,1));head.addView(icon,new LinearLayout.LayoutParams(dp(42),dp(32)));
         TextView title=text(name,15,true);title.setTextColor(BLUE);title.setPadding(dp(9),0,0,0);head.addView(title,new LinearLayout.LayoutParams(0,-2,1));if(matches>1)head.addView(pill("RU ✦ ×"+matches));box.addView(head);
         TextView meta=text(full+"\n"+path,11,false);meta.setTextColor(MUTED);box.addView(meta);
-        box.setOnClickListener(v->{if(!html.isEmpty())openWeb(html);else if(!full.isEmpty())navigate(()->showRepository(full));});card(box);
+        box.setOnClickListener(v->{if(!html.isEmpty())openRequiredGitHubDestination(html);else if(!full.isEmpty())navigate(()->showRepository(full));});card(box);
     }
 
     private void renderPeopleSearchCard(JSONObject item,int matches){
@@ -5922,7 +5934,7 @@ public class MainActivity extends Activity {
         setCurrentScreen(() -> showRepositoryComparison(full));
         shell("Сравнение файлов",true);
         RepositoryComparisonScreen.render(this,content,accountStore,full,
-                CARD,TEXT,MUTED,GREEN,BORDER,io,this::openWeb);
+                CARD,TEXT,MUTED,GREEN,BORDER,io,this::openRequiredGitHubDestination);
     }
 
     private void showRepository(String full){
@@ -5937,15 +5949,18 @@ public class MainActivity extends Activity {
         ProgressBar pb=new ProgressBar(this); content.addView(pb);
         io.execute(()->{
             try{
-                RepositoryController.Overview overview=repositoryController.loadOverview(full);
+                RepositoryController routeRepository=new RepositoryController(api.bindCurrentSession());
+                if(!repoAccount.equals(currentAccountId()))return;
+                RepositoryController.Overview overview=routeRepository.loadOverview(full);
                 JSONObject r=overview.repository;
                 String desc=app.githubble.mobile.ui.JsonText.of(r,"description","Без описания");
                 int stars=r.optInt("stargazers_count"),forks=r.optInt("forks_count"),issues=r.optInt("open_issues_count");
                 String branch=r.optString("default_branch","main"), language=app.githubble.mobile.ui.JsonText.of(r,"language","—");
                 String license=r.optJSONObject("license")!=null?r.optJSONObject("license").optString("spdx_id","—"):"—";
                 String readme=overview.readme;
-                Boolean starred=isSignedIn()?repositoryController.isStarred(full):null;
-                prefs.edit().putString("cache_repo_"+full,r.toString()).putString("cache_readme_"+full,readme).putString("cache_repo_updated_"+full,r.optString("updated_at","")).apply();
+                Boolean starred=isSignedIn()?routeRepository.isStarred(full):null;
+                if(!repoAccount.equals(currentAccountId()))return;
+                prefs.edit().putString(accountStateKey("cache_repo_"+full,repoAccount),r.toString()).putString(accountStateKey("cache_readme_"+full,repoAccount),readme).putString(accountStateKey("cache_repo_updated_"+full,repoAccount),r.optString("updated_at","")).apply();
                 String finalReadme=readme;
                 runOnUiThread(()->{
                     if(repoGeneration!=screenGeneration.get()
@@ -5955,17 +5970,20 @@ public class MainActivity extends Activity {
                     renderRepositoryOverview(full,r,desc,stars,forks,issues,branch,language,license,finalReadme,starred);
                 });
             }catch(Exception e){
-                String cached=prefs.getString("cache_repo_"+full,"");
-                String cachedReadme=prefs.getString("cache_readme_"+full,"");
+                String cached=prefs.getString(accountStateKey("cache_repo_"+full,repoAccount),"");
+                String cachedReadme=prefs.getString(accountStateKey("cache_readme_"+full,repoAccount),"");
                 runOnUiThread(()->{
                     if(repoGeneration!=screenGeneration.get()
                             ||!repoAccount.equals(currentAccountId())
                             ||!full.equals(currentTitle))return;
                     content.removeView(pb);
-                    if(!cached.isEmpty()){
+                    if(!cached.isEmpty() && !(e instanceof GitHubApiClient.ApiException)){
                         toast("Офлайн: показана сохранённая версия");
                         showCachedRepository(full,cached,cachedReadme);
-                    }else errorCard("Не удалось открыть репозиторий",e.getMessage());
+                    }else {
+                        errorCard("Не удалось открыть репозиторий",e.getMessage());
+                        addRouteAccountChoice(content,()->showRepository(full));
+                    }
                 });
             }
         });
@@ -6337,7 +6355,7 @@ public class MainActivity extends Activity {
                         +("done".equals(job.state)?"Архив применён и валидирован. Восстановление завершено.":
                         "Сверка информации → Архив применён и валидирован → Восстановление")
                         +(job.error.isEmpty()?"":"\n"+job.error));
-                open.setOnClickListener(v->openWeb(job.runUrl));
+                open.setOnClickListener(v->openRequiredGitHubDestination(job.runUrl));
             }else{
                 FullRepositoryBackupController.Job job=
                         new FullRepositoryBackupController(this,accountStore).latest(repository);
@@ -6361,7 +6379,7 @@ public class MainActivity extends Activity {
                         startArtifactDownload(repository,artifact);
                     }catch(Exception error){errorDialog("Загрузка ZIP",error.getMessage());}
                 });
-                open.setOnClickListener(v->openWeb(job.runUrl));
+                open.setOnClickListener(v->openRequiredGitHubDestination(job.runUrl));
             }
         };
         repaint.run();
@@ -6638,7 +6656,7 @@ public class MainActivity extends Activity {
         shell("Mirror Manager",true);
         MirrorManagerScreen.render(this,content,mirrorManager,accountStore,source,
                 CARD,TEXT,MUTED,GREEN,BORDER,io,()->showMirrorManager(source),
-                this::openWeb,this::showMirrorSetupWizard);
+                this::openRequiredGitHubDestination,this::showMirrorSetupWizard);
     }
 
 
@@ -6940,7 +6958,7 @@ public class MainActivity extends Activity {
                     else if(failed)retryExternalImport(job.id);
                     else checkExternalImport(job.id);
                 })
-                .setNeutralButton("Журнал Actions",(d,w)->openWeb(job.runUrl))
+                .setNeutralButton("Журнал Actions",(d,w)->openRequiredGitHubDestination(job.runUrl))
                 .setNegativeButton("Закрыть",null)
                 .show();
     }
@@ -7068,11 +7086,79 @@ public class MainActivity extends Activity {
         io.execute(()->{try{JSONObject result=features.pullAdvanced.loadChecks(full,sha,branch);runOnUiThread(()->{content.removeView(pb);renderPullChecks(result);});}catch(Exception e){runOnUiThread(()->{content.removeView(pb);errorCard("Не удалось загрузить проверки",e.getMessage());});}});
     }
 
+    private void openCheckDestination(String url){
+        app.githubble.mobile.navigation.GitHubDestination dest=app.githubble.mobile.navigation.GitHubDestination.parse(url);
+        if(dest!=null){openGitHubDestination(dest);return;}
+        Uri uri=Uri.parse(url);
+        if(!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost()==null){
+            errorDialog("Проверки","Нет поддерживаемой ссылки на запуск.");return;
+        }
+        new SheetDialog.Builder(this).setTitle("Внешний журнал")
+                .setMessage("Открыть в браузере: "+uri.getHost()+"?")
+                .setPositiveButton("В браузере",(d,w)->openWeb(url))
+                .setNegativeButton("Отмена",null).show();
+    }
+
+    void openNativeBuildRun(String full,long id){
+        navigate(()->showBuildRunDetail(full,id));
+    }
+
+    private void showNativeJobLog(String full,long runId,long jobId){
+        setCurrentScreen(()->showNativeJobLog(full,runId,jobId));
+        shell("Журнал Actions",false);
+        heroBanner(full,"Задание #"+jobId,R.drawable.ic_android);
+        if(!isSignedIn()){accountRequiredCard("Подключите GitHub.");return;}
+        final long generation=screenGeneration.get();
+        final String account=currentAccountId();
+        final LinearLayout destination=content;
+        ProgressBar loading=new ProgressBar(this);destination.addView(loading);
+        io.execute(()->{
+            try{
+                GitHubApiClient scoped=api.bindCurrentSession();
+                if(!account.equals(currentAccountId()))return;
+                JSONObject job=scoped.getJson("https://api.github.com/repos/"+full+"/actions/jobs/"+jobId);
+                if(job.optLong("run_id",0)!=runId)throw new IllegalStateException("Задание не принадлежит этому запуску.");
+                String log=app.githubble.mobile.agent.AgentLogRedactor.redact(
+                        new app.githubble.mobile.agent.AgentBuildDiagnostics(accountStore,secureStore).jobLog(account,full,jobId));
+                runOnUiThread(()->{
+                    if(!screenRequestCurrent(generation,account,destination))return;
+                    destination.removeView(loading);
+                    if(log.trim().isEmpty())card(text("GitHub вернул пустой журнал.",14,false));
+                    else renderJobLogPage(log,0,destination);
+                });
+            }catch(Exception e){
+                runOnUiThread(()->{
+                    if(!screenRequestCurrent(generation,account,destination))return;
+                    destination.removeView(loading);
+                    errorCard("Не удалось получить журнал",e.getMessage());
+                    Button retry=compactButton("Повторить");
+                    retry.setOnClickListener(v->showNativeJobLog(full,runId,jobId));
+                    destination.addView(retry);
+                });
+            }
+        });
+    }
+
+    private void renderJobLogPage(String log,int start,LinearLayout host){
+        int last=Math.min(log.length(),start+16000);
+        if(last<log.length() && Character.isHighSurrogate(log.charAt(last-1)))last--;
+        final int next=last;
+        TextView body=text(log.substring(start,last),12,false);
+        body.setTypeface(android.graphics.Typeface.MONOSPACE);
+        body.setTextIsSelectable(true);
+        host.addView(body);
+        if(next<log.length()){
+            Button more=compactButton("Показать ещё");
+            host.addView(more);
+            more.setOnClickListener(v->{host.removeView(more);renderJobLogPage(log,next,host);});
+        }
+    }
+
     private void renderPullChecks(JSONObject result){
         JSONObject combined=result.optJSONObject("combined_status"),required=result.optJSONObject("required"),checks=result.optJSONObject("checks");String state=combined==null?"unknown":combined.optString("state","unknown");TextView summary=text("Общий статус: "+state,16,true);summary.setTextColor("success".equals(state)?GREEN:"failure".equals(state)||"error".equals(state)?Color.rgb(190,55,60):BLUE);card(summary);
         Set<String> requiredNames=new LinkedHashSet<>();if(required!=null){JSONArray contexts=required.optJSONArray("contexts");if(contexts!=null)for(int i=0;i<contexts.length();i++)requiredNames.add(contexts.optString(i));JSONArray rc=required.optJSONArray("checks");if(rc!=null)for(int i=0;i<rc.length();i++){JSONObject o=rc.optJSONObject(i);if(o!=null)requiredNames.add(o.optString("context"));}}
         if(required!=null&&required.optBoolean("unavailable",false)){TextView n=text("GitHub не предоставил список обязательных проверок. Ниже показаны доступные check runs и статусы коммитов.",12,false);n.setTextColor(MUTED);card(n);}else if(!requiredNames.isEmpty()){TextView n=text("Обязательные: "+String.join(", ",requiredNames),12,false);n.setTextColor(MUTED);card(n);}
-        sectionTitle("Check runs",null);JSONArray runs=checks==null?null:checks.optJSONArray("check_runs");if(runs==null||runs.length()==0)card(text("Check runs не найдены.",13,false));else for(int i=0;i<runs.length();i++){JSONObject o=runs.optJSONObject(i);if(o==null)continue;String name=app.githubble.mobile.ui.JsonText.of(o,"name","Проверка"),status=o.optString("status",""),conclusion=o.optString("conclusion","");LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.VERTICAL);row.addView(text((requiredNames.contains(name)?"★ ":"")+name,14,true));TextView meta=text(status+(conclusion.isEmpty()?"":" · "+conclusion),11,false);meta.setTextColor(MUTED);row.addView(meta);String url=o.optString("details_url",o.optString("html_url",""));if(!url.isEmpty())row.setOnClickListener(v->openWeb(url));card(row);}
+        sectionTitle("Check runs",null);JSONArray runs=checks==null?null:checks.optJSONArray("check_runs");if(runs==null||runs.length()==0)card(text("Check runs не найдены.",13,false));else for(int i=0;i<runs.length();i++){JSONObject o=runs.optJSONObject(i);if(o==null)continue;String name=app.githubble.mobile.ui.JsonText.of(o,"name","Проверка"),status=o.optString("status",""),conclusion=o.optString("conclusion","");LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.VERTICAL);row.addView(text((requiredNames.contains(name)?"★ ":"")+name,14,true));TextView meta=text(status+(conclusion.isEmpty()?"":" · "+conclusion),11,false);meta.setTextColor(MUTED);row.addView(meta);String url=o.optString("details_url",o.optString("html_url",""));if(!url.isEmpty())row.setOnClickListener(v->openCheckDestination(url));card(row);}
         sectionTitle("Статусы коммита",null);JSONArray statuses=combined==null?null:combined.optJSONArray("statuses");if(statuses==null||statuses.length()==0)card(text("Статусы коммита не найдены.",13,false));else for(int i=0;i<statuses.length();i++){JSONObject o=statuses.optJSONObject(i);if(o==null)continue;String name=o.optString("context","status");LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.VERTICAL);row.addView(text((requiredNames.contains(name)?"★ ":"")+name,14,true));TextView meta=text(o.optString("state","")+" · "+app.githubble.mobile.ui.JsonText.of(o,"description",""),11,false);meta.setTextColor(MUTED);row.addView(meta);String url=o.optString("target_url","");if(!url.isEmpty())row.setOnClickListener(v->openWeb(url));card(row);}
     }
 
@@ -7244,9 +7330,11 @@ public class MainActivity extends Activity {
     private String metadataSummary(String label,Set<String> values){return label+": "+(values.isEmpty()?"не выбраны":android.text.TextUtils.join(", ",values));}
     private String milestoneTitle(JSONArray milestones,Integer number){if(number==null)return "не выбран";for(int i=0;i<milestones.length();i++){JSONObject m=milestones.optJSONObject(i);if(m!=null&&m.optInt("number")==number)return m.optString("title","#"+number);}return "#"+number;}
 
-    private void showPullDetail(String full,int number) {
-        rememberScreen("pull",routeArgs("full",full,"number",number));
-        setCurrentScreen(() -> showPullDetail(full,number));shell("PR #"+number,true);ProgressBar pb=new ProgressBar(this);content.addView(pb);
+    private void showPullDetail(String full,int number) {showPullDetail(full,number,"");}
+
+    private void showPullDetail(String full,int number,String anchor) {
+        rememberScreen("pull",routeArgs("full",full,"number",number,"anchor",anchor));
+        setCurrentScreen(() -> showPullDetail(full,number,anchor));shell("PR #"+number,true);ProgressBar pb=new ProgressBar(this);content.addView(pb);
         final long generation=screenGeneration.get();final String account=currentAccountId();final LinearLayout destination=content;
         final GitHubApiClient scoped;
         try{scoped=api.bindCurrentSession();}catch(Exception e){errorCard("Аккаунт изменился",e.getMessage());return;}
@@ -7290,10 +7378,12 @@ public class MainActivity extends Activity {
                     if(isSignedIn()&&u!=null&&u.optString("login","").equalsIgnoreCase(getProfileLogin())){final long cid=c.optLong("id",0);final String own=c.optString("body","");final Runnable again=()->showPullDetail(full,number);LinearLayout tools=new LinearLayout(this);
                         Button edit=compactButton("Править");edit.setOnClickListener(v->issueTools.editComment(full,cid,own,true,again));Button del=compactButton("Удалить");del.setOnClickListener(v->issueTools.deleteComment(full,cid,true,again));
                         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(96),dp(40));lp.setMargins(0,0,dp(8),0);tools.addView(edit,lp);tools.addView(del,lp);b.addView(tools);}
-                    card(b);}
-                if(finalReviews.length()>0){sectionTitle("Ревью: "+finalReviews.length(),null);for(int i=0;i<finalReviews.length();i++){JSONObject r=finalReviews.optJSONObject(i);if(r==null)continue;LinearLayout b=new LinearLayout(this);b.setOrientation(LinearLayout.VERTICAL);JSONObject u=r.optJSONObject("user");b.addView(text((u==null?"GitHub":u.optString("login","GitHub"))+" · "+reviewStateLabel(r.optString("state","")),13,true));String body=r.optString("body","");if(!body.isEmpty())b.addView(translatableMarkdownPanel("pr-review:"+r.optLong("id",0),body,r.optString("submitted_at","")));card(b);}}
+                    card(b);
+                    if(("issuecomment-"+c.optLong("id",0)).equals(anchor))scrollToNativeCard(b);
+                }
+                if(finalReviews.length()>0){sectionTitle("Ревью: "+finalReviews.length(),null);for(int i=0;i<finalReviews.length();i++){JSONObject r=finalReviews.optJSONObject(i);if(r==null)continue;LinearLayout b=new LinearLayout(this);b.setOrientation(LinearLayout.VERTICAL);JSONObject u=r.optJSONObject("user");b.addView(text((u==null?"GitHub":u.optString("login","GitHub"))+" · "+reviewStateLabel(r.optString("state","")),13,true));String body=r.optString("body","");if(!body.isEmpty())b.addView(translatableMarkdownPanel("pr-review:"+r.optLong("id",0),body,r.optString("submitted_at","")));card(b);if(("pullrequestreview-"+r.optLong("id",0)).equals(anchor))scrollToNativeCard(b);}}
             });
-        }catch(Exception e){runOnUiThread(() -> {if(!screenRequestCurrent(generation,account,destination))return;content.removeView(pb);errorCard("Не удалось открыть PR",e.getMessage());});}});
+        }catch(Exception e){runOnUiThread(() -> {if(!screenRequestCurrent(generation,account,destination))return;content.removeView(pb);errorCard("Не удалось открыть PR",e.getMessage());addRouteAccountChoice(destination,()->showPullDetail(full,number,anchor));});}});
     }
 
     private String reviewStateLabel(String state){
@@ -7320,21 +7410,51 @@ public class MainActivity extends Activity {
         TextView stats=text("+"+file.optInt("additions")+"  −"+file.optInt("deletions")+" · "+file.optInt("changes")+" изменений",12,true);stats.setTextColor(MUTED);card(stats);
         LinearLayout navigation=new LinearLayout(this);Button prev=compactButton("← Файл");prev.setEnabled(index>0);prev.setOnClickListener(v->showAdvancedDiff(full,number,files,index-1));navigation.addView(prev,new LinearLayout.LayoutParams(0,dp(44),1));Button next=compactButton("Файл →");next.setEnabled(index<files.length()-1);next.setOnClickListener(v->showAdvancedDiff(full,number,files,index+1));LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(0,dp(44),1);np.setMargins(dp(6),0,0,0);navigation.addView(next,np);content.addView(navigation);
         LinearLayout modes=new LinearLayout(this);Button mode=compactButton("split".equals(featureState.diffMode)?"Режим: Split":"Режим: Unified");mode.setOnClickListener(v->{featureState.diffMode="split".equals(featureState.diffMode)?"unified":"split";prefs.edit().putString("diff_mode",featureState.diffMode).apply();showAdvancedDiff(full,number,files,index);});modes.addView(mode,new LinearLayout.LayoutParams(0,dp(44),1));Button collapse=compactButton(featureState.collapseDiffContext?"Контекст свёрнут":"Контекст полностью");collapse.setOnClickListener(v->{featureState.collapseDiffContext=!featureState.collapseDiffContext;prefs.edit().putBoolean("diff_collapse_context",featureState.collapseDiffContext).apply();showAdvancedDiff(full,number,files,index);});LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,dp(44),1);cp.setMargins(dp(6),0,0,0);modes.addView(collapse,cp);content.addView(modes);
-        String patch=file.optString("patch","");if(patch.isEmpty()){card(text("GitHub не вернул текстовый patch: файл бинарный или изменение слишком большое.",13,false));String raw=file.optString("raw_url","");if(!raw.isEmpty()){Button preview=button("Открыть содержимое");preview.setOnClickListener(v->showRemotePreview(filename,raw,file.optString("blob_url","")));content.addView(preview,new LinearLayout.LayoutParams(-1,dp(48)));}return;}
+        String patch=file.optString("patch","");
+        if(patch.isEmpty()){
+            card(text("GitHub не вернул текстовый diff. Можно открыть версию файла.",13,false));
+            Button preview=button("Открыть содержимое");
+            preview.setOnClickListener(v->navigate(()->showChangedFile(filename,scoped->resolvePullFile(scoped,full,number,file))));
+            content.addView(preview,new LinearLayout.LayoutParams(-1,dp(48)));return;
+        }
         DiffModel model=DiffModel.parse(patch);List<DiffModel.Line> lines=model.displayLines(featureState.collapseDiffContext,3);TextView info=text("Изменённых строк: "+model.changedLines()+" · нажмите изменённую строку для комментария",11,false);info.setTextColor(MUTED);card(info);
         if("split".equals(featureState.diffMode))renderSplitDiff(full,number,file,lines);else renderUnifiedDiff(full,number,file,lines);
     }
 
     private void renderUnifiedDiff(String full,int number,JSONObject file,List<DiffModel.Line> lines){
-        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setBackground(round(CARD,14,BORDER,1));int shown=0;
-        for(DiffModel.Line line:lines){if(shown++>650){TextView more=text("Diff сокращён после 650 строк. Откройте GitHub для полного просмотра.",12,true);more.setTextColor(MUTED);more.setPadding(dp(10),dp(10),dp(10),dp(10));box.addView(more);break;}TextView row=text(diffPrefix(line)+line.text,11,false);row.setTypeface(android.graphics.Typeface.MONOSPACE);row.setTextIsSelectable(true);row.setPadding(dp(8),dp(3),dp(8),dp(3));applyDiffLineStyle(row,line);if(line.kind==DiffModel.Kind.ADD||line.kind==DiffModel.Kind.DELETE)row.setOnClickListener(v->showLineCommentDialog(full,number,file,line));box.addView(row,new LinearLayout.LayoutParams(-1,-2));}
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(round(CARD,14,BORDER,1));
         content.addView(box,new LinearLayout.LayoutParams(-1,-2));
+        appendUnifiedDiff(full,number,file,lines,0,box);
+    }
+
+    private void appendUnifiedDiff(String full,int number,JSONObject file,List<DiffModel.Line> lines,int from,LinearLayout box){
+        int next=Math.min(lines.size(),from+240);
+        for(int i=from;i<next;i++){DiffModel.Line line=lines.get(i);TextView row=text(diffPrefix(line)+line.text,11,false);row.setTypeface(android.graphics.Typeface.MONOSPACE);row.setTextIsSelectable(true);row.setPadding(dp(8),dp(3),dp(8),dp(3));applyDiffLineStyle(row,line);if(line.kind==DiffModel.Kind.ADD||line.kind==DiffModel.Kind.DELETE)row.setOnClickListener(v->showLineCommentDialog(full,number,file,line));box.addView(row,new LinearLayout.LayoutParams(-1,-2));}
+        if(next<lines.size()){
+            Button more=compactButton("Показать ещё строки diff");
+            box.addView(more);
+            more.setOnClickListener(v->{box.removeView(more);appendUnifiedDiff(full,number,file,lines,next,box);});
+        }
     }
 
     private void renderSplitDiff(String full,int number,JSONObject file,List<DiffModel.Line> lines){
-        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setBackground(round(CARD,14,BORDER,1));int shown=0;
-        for(DiffModel.Line line:lines){if(shown++>450){box.addView(text("Split diff сокращён после 450 строк.",12,true));break;}if(line.kind==DiffModel.Kind.HUNK||line.kind==DiffModel.Kind.HEADER||line.kind==DiffModel.Kind.META){TextView h=text(line.text,11,true);h.setTypeface(android.graphics.Typeface.MONOSPACE);h.setTextColor(line.kind==DiffModel.Kind.HUNK?BLUE:MUTED);h.setPadding(dp(8),dp(5),dp(8),dp(5));box.addView(h);continue;}LinearLayout pair=new LinearLayout(this);pair.setOrientation(LinearLayout.HORIZONTAL);String left=(line.kind==DiffModel.Kind.ADD)?"":String.format(Locale.ROOT,"%4s  %s",line.oldLine>0?line.oldLine:"",line.text);String right=(line.kind==DiffModel.Kind.DELETE)?"":String.format(Locale.ROOT,"%4s  %s",line.newLine>0?line.newLine:"",line.text);TextView l=text(left,10,false);TextView r=text(right,10,false);l.setTypeface(android.graphics.Typeface.MONOSPACE);r.setTypeface(android.graphics.Typeface.MONOSPACE);l.setPadding(dp(5),dp(3),dp(5),dp(3));r.setPadding(dp(5),dp(3),dp(5),dp(3));if(line.kind==DiffModel.Kind.DELETE){l.setTextColor(Color.rgb(198,62,72));l.setBackgroundColor(blend(CARD,Color.rgb(198,62,72),0.10f));l.setOnClickListener(v->showLineCommentDialog(full,number,file,line));}else if(line.kind==DiffModel.Kind.ADD){r.setTextColor(GREEN);r.setBackgroundColor(blend(CARD,GREEN,0.11f));r.setOnClickListener(v->showLineCommentDialog(full,number,file,line));}else{l.setTextColor(MUTED);r.setTextColor(TEXT);}pair.addView(l,new LinearLayout.LayoutParams(0,-2,1));pair.addView(r,new LinearLayout.LayoutParams(0,-2,1));box.addView(pair);}
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(round(CARD,14,BORDER,1));
         content.addView(box,new LinearLayout.LayoutParams(-1,-2));
+        appendSplitDiff(full,number,file,lines,0,box);
+    }
+
+    private void appendSplitDiff(String full,int number,JSONObject file,List<DiffModel.Line> lines,int from,LinearLayout box){
+        int next=Math.min(lines.size(),from+160);
+        for(int i=from;i<next;i++){DiffModel.Line line=lines.get(i);if(line.kind==DiffModel.Kind.HUNK||line.kind==DiffModel.Kind.HEADER||line.kind==DiffModel.Kind.META){TextView h=text(line.text,11,true);h.setTypeface(android.graphics.Typeface.MONOSPACE);h.setTextColor(line.kind==DiffModel.Kind.HUNK?BLUE:MUTED);h.setPadding(dp(8),dp(5),dp(8),dp(5));box.addView(h);continue;}LinearLayout pair=new LinearLayout(this);pair.setOrientation(LinearLayout.HORIZONTAL);String left=(line.kind==DiffModel.Kind.ADD)?"":String.format(Locale.ROOT,"%4s  %s",line.oldLine>0?line.oldLine:"",line.text);String right=(line.kind==DiffModel.Kind.DELETE)?"":String.format(Locale.ROOT,"%4s  %s",line.newLine>0?line.newLine:"",line.text);TextView l=text(left,10,false);TextView r=text(right,10,false);l.setTypeface(android.graphics.Typeface.MONOSPACE);r.setTypeface(android.graphics.Typeface.MONOSPACE);l.setPadding(dp(5),dp(3),dp(5),dp(3));r.setPadding(dp(5),dp(3),dp(5),dp(3));if(line.kind==DiffModel.Kind.DELETE){l.setTextColor(Color.rgb(198,62,72));l.setBackgroundColor(blend(CARD,Color.rgb(198,62,72),0.10f));l.setOnClickListener(v->showLineCommentDialog(full,number,file,line));}else if(line.kind==DiffModel.Kind.ADD){r.setTextColor(GREEN);r.setBackgroundColor(blend(CARD,GREEN,0.11f));r.setOnClickListener(v->showLineCommentDialog(full,number,file,line));}else{l.setTextColor(MUTED);r.setTextColor(TEXT);}pair.addView(l,new LinearLayout.LayoutParams(0,-2,1));pair.addView(r,new LinearLayout.LayoutParams(0,-2,1));box.addView(pair);}
+        if(next<lines.size()){
+            Button more=compactButton("Показать ещё строки diff");
+            box.addView(more);
+            more.setOnClickListener(v->{box.removeView(more);appendSplitDiff(full,number,file,lines,next,box);});
+        }
     }
 
     private String diffPrefix(DiffModel.Line line){if(line.kind==DiffModel.Kind.ADD)return String.format(Locale.ROOT,"+ %4d  ",line.newLine);if(line.kind==DiffModel.Kind.DELETE)return String.format(Locale.ROOT,"- %4d  ",line.oldLine);if(line.kind==DiffModel.Kind.CONTEXT)return String.format(Locale.ROOT,"  %4d  ",line.newLine);return "  ";}
@@ -7353,6 +7473,31 @@ public class MainActivity extends Activity {
         final GitHubApiClient scoped;
         try{scoped=api.bindCurrentSession();}catch(Exception e){destination.removeView(pb);errorCard("Аккаунт изменился",e.getMessage());return;}
         io.execute(()->{try{JSONArray releases = scoped.getArray("https://api.github.com/repos/"+full+"/releases?per_page=20&page="+page);runOnUiThread(()->{if(!screenRequestCurrent(generation,account,destination))return;destination.removeView(pb);if(releases.length()==0&&first){card(text("У репозитория пока нет релизов.",15,false));return;}List<JSONObject> ordered=new ArrayList<>();for(int i=0;i<releases.length();i++){JSONObject release=releases.optJSONObject(i);if(release!=null)ordered.add(release);}Collections.sort(ordered,(a,b)->b.optString("published_at",b.optString("created_at","")).compareTo(a.optString("published_at",a.optString("created_at",""))));for(JSONObject release:ordered)renderReleaseCard(release);if(releases.length()==20)addLoadMoreButton("Показать ещё релизы",()->showRepoReleasesPage(full,page+1,false));});}catch(Exception e){runOnUiThread(()->{if(!screenRequestCurrent(generation,account,destination))return;destination.removeView(pb);errorCard("Не удалось загрузить релизы",e.getMessage());});}});
+    }
+
+    void openNativeRelease(String full,long id){
+        navigate(()->showNativeRelease(full,id));
+    }
+
+    private void showNativeRelease(String full,long id){
+        Runnable retry=()->showNativeRelease(full,id);
+        setCurrentScreen(retry);shell("Релиз",false);
+        repoSectionHeader(full,"Релиз","#"+id,R.drawable.ic_release);
+        final long generation=screenGeneration.get();final String account=currentAccountId();
+        final LinearLayout destination=content;
+        ProgressBar progress=new ProgressBar(this);destination.addView(progress);
+        io.execute(()->{
+            try{
+                GitHubApiClient scoped=api.bindCurrentSession();
+                if(!account.equals(currentAccountId()))return;
+                JSONObject release=scoped.getJson("https://api.github.com/repos/"+full+"/releases/"+id);
+                runOnUiThread(()->{if(screenRequestCurrent(generation,account,destination)){
+                    destination.removeView(progress);renderReleaseCard(release);
+                }});
+            }catch(Exception error){
+                runOnUiThread(()->showNativeReadError(generation,account,destination,progress,error,retry));
+            }
+        });
     }
 
     private void renderReleaseCard(JSONObject release){
@@ -7871,10 +8016,157 @@ public class MainActivity extends Activity {
         });}catch(Exception e){runOnUiThread(()->{if(!screenRequestCurrent(generation,account,destination))return;content.removeView(pb);errorCard("Не удалось открыть файл",e.getMessage());if(htmlUrl!=null&&!htmlUrl.isEmpty()){Button web=button("Открыть на GitHub");web.setOnClickListener(v->openWeb(htmlUrl));content.addView(web,new LinearLayout.LayoutParams(-1,dp(48)));}});}});
     }
 
-    private void showRemotePreview(String name,String download,String htmlUrl){
-        setCurrentScreen(()->showRemotePreview(name,download,htmlUrl));shell(name,true);heroBanner(name,"Просмотр изменённого файла",R.drawable.ic_repository);ProgressBar pb=new ProgressBar(this);content.addView(pb);
-        final LinearLayout destination=content;final long generation=screenGeneration.get();final String account=currentAccountId();
-        io.execute(()->{try{FilePreviewController.Preview preview=features.filePreview.loadRemote(name,download,htmlUrl);runOnUiThread(()->{if(!screenRequestCurrent(generation,account,destination))return;content.removeView(pb);renderFilePreview("Pull Request",preview,download);});}catch(Exception e){runOnUiThread(()->{if(!screenRequestCurrent(generation,account,destination))return;content.removeView(pb);errorCard("Встроенный просмотр недоступен",e.getMessage());if(htmlUrl!=null&&!htmlUrl.isEmpty()){Button web=button("Открыть на GitHub");web.setOnClickListener(v->openWeb(htmlUrl));content.addView(web,new LinearLayout.LayoutParams(-1,dp(48)));}});}});
+    private static final class ChangedFileVersion {
+        final String repository,ref,path;
+        ChangedFileVersion(String repository,String ref,String path){
+            this.repository=repository;this.ref=ref;this.path=path;
+        }
+    }
+
+    private interface FileVersionResolver {
+        ChangedFileVersion resolve(GitHubApiClient scoped) throws Exception;
+    }
+
+    private void showLinkedRepositoryPath(app.githubble.mobile.navigation.GitHubDestination target){
+        final Runnable retry=()->showLinkedRepositoryPath(target);
+        setCurrentScreen(retry);
+        shell(target.kind==app.githubble.mobile.navigation.GitHubDestination.Kind.TREE?"Папка":"Файл",false);
+        heroBanner(target.repository,String.join("/",target.tail),R.drawable.ic_repository);
+        final long generation=screenGeneration.get();
+        final String account=currentAccountId();
+        final LinearLayout destination=content;
+        ProgressBar progress=new ProgressBar(this);destination.addView(progress);
+        io.execute(()->{
+            try{
+                GitHubApiClient scoped=api.bindCurrentSession();
+                if(!account.equals(currentAccountId()))return;
+                boolean tree=target.kind==app.githubble.mobile.navigation.GitHubDestination.Kind.TREE;
+                int longest=Math.min(target.tail.size()-(tree?0:1),20);
+                for(int split=longest;split>=1;split--){
+                    if(!screenRequestCurrent(generation,account,destination))return;
+                    String ref=String.join("/",target.tail.subList(0,split));
+                    String path=String.join("/",target.tail.subList(split,target.tail.size()));
+                    String endpoint="https://api.github.com/repos/"+target.repository+"/contents/"+
+                            Uri.encode(path,"/")+"?ref="+Uri.encode(ref);
+                    Object node;
+                    try{node=new org.json.JSONTokener(scoped.getText(endpoint)).nextValue();}
+                    catch(GitHubApiClient.ApiException error){
+                        if(error.statusCode==404&&!error.rateLimited)continue;
+                        throw error;
+                    }
+                    if(tree && node instanceof JSONArray) {
+                        runOnUiThread(()->{if(screenRequestCurrent(generation,account,destination))
+                            showRepositoryFiles(target.repository,ref,path);});
+                        return;
+                    }
+                    if(!tree && node instanceof JSONObject && "file".equals(((JSONObject)node).optString("type"))) {
+                        JSONObject metadata=(JSONObject)node;
+                        String name=metadata.optString("name",path.substring(path.lastIndexOf('/')+1));
+                        FilePreviewController.Preview preview=
+                                new FilePreviewController(scoped).loadPinned(target.repository,ref,path,name,metadata.optLong("size",0));
+                        runOnUiThread(()->{
+                            if(!screenRequestCurrent(generation,account,destination))return;
+                            destination.removeView(progress);
+                            showPinnedFileResult(target.repository,preview,target.firstLine());
+                        });
+                        return;
+                    }
+                }
+                throw new IllegalStateException("Файл или ветка не найдены для текущего аккаунта.");
+            }catch(Exception error){
+                runOnUiThread(()->showNativeReadError(generation,account,destination,progress,error,retry));
+            }
+        });
+    }
+
+    private void showNativeReadError(long generation,String account,LinearLayout destination,
+                                     ProgressBar progress,Exception error,Runnable retry) {
+        if(!screenRequestCurrent(generation,account,destination))return;
+        destination.removeView(progress);
+        errorCard("Не удалось открыть данные GitHub",error.getMessage());
+        Button button=compactButton("Повторить");
+        button.setOnClickListener(v->retry.run());destination.addView(button);
+        addRouteAccountChoice(destination,retry);
+    }
+
+    private void addRouteAccountChoice(LinearLayout destination,Runnable retry){
+        List<GitHubAccountStore.Account> other=new ArrayList<>();
+        List<String> labels=new ArrayList<>();
+        for(GitHubAccountStore.Account saved:accountStore.listAccounts())if(!saved.active){
+            other.add(saved);labels.add(saved.displayName());
+        }
+        if(other.isEmpty())return;
+        Button accounts=compactButton("Открыть с другого GitHub-аккаунта");
+        accounts.setOnClickListener(v->new SheetDialog.Builder(this)
+                .setTitle("Выбрать GitHub-аккаунт")
+                .setItems(labels.toArray(new String[0]),(d,which)->{
+                    if(which<0||which>=other.size())return;
+                    accountStore.persistActiveSession();
+                    if(!accountStore.switchTo(other.get(which).id)){toast("Не удалось сменить аккаунт");return;}
+                    onActiveGitHubAccountChanged();
+                    openRoot(retry);
+                    refreshActiveAccountAfterSwitch();
+                }).setNegativeButton("Отмена",null).show());
+        destination.addView(accounts);
+    }
+
+    private void showChangedFile(String label,FileVersionResolver resolve){
+        Runnable retry=()->showChangedFile(label,resolve);
+        setCurrentScreen(retry);shell(label,false);
+        final long generation=screenGeneration.get();
+        final String account=currentAccountId();
+        final LinearLayout destination=content;
+        ProgressBar progress=new ProgressBar(this);destination.addView(progress);
+        io.execute(()->{
+            try{
+                GitHubApiClient scoped=api.bindCurrentSession();
+                if(!account.equals(currentAccountId()))return;
+                ChangedFileVersion version=resolve.resolve(scoped);
+                FilePreviewController.Preview preview=new FilePreviewController(scoped)
+                        .loadPinned(version.repository,version.ref,version.path,label,0);
+                runOnUiThread(()->{
+                    if(!screenRequestCurrent(generation,account,destination))return;
+                    destination.removeView(progress);showPinnedFileResult(version.repository,preview,0);
+                });
+            }catch(Exception error){
+                runOnUiThread(()->showNativeReadError(generation,account,destination,progress,error,retry));
+            }
+        });
+    }
+
+    private void showPinnedFileResult(String repo,FilePreviewController.Preview preview,int line){
+        if(line>0 && preview.type==FilePreviewController.Type.TEXT){
+            renderCodeViewer(repo,preview.name,preview.text,line,"");
+            return;
+        }
+        renderFilePreview(repo,preview,"");
+    }
+
+    private ChangedFileVersion resolvePullFile(GitHubApiClient scoped,String repo,int number,JSONObject file)throws Exception{
+        String path=file.optString("filename","");
+        boolean removed="removed".equals(file.optString("status"));
+        app.githubble.mobile.navigation.GitHubDestination snapshot=
+                app.githubble.mobile.navigation.GitHubDestination.parse(file.optString("blob_url",""));
+        if(!removed && snapshot!=null
+                && snapshot.kind==app.githubble.mobile.navigation.GitHubDestination.Kind.BLOB
+                && snapshot.tail.size()>1 && snapshot.tail.get(0).matches("(?i)[a-f0-9]{40}")
+                && path.equals(String.join("/",snapshot.tail.subList(1,snapshot.tail.size())))){
+            return new ChangedFileVersion(snapshot.repository,snapshot.tail.get(0),path);
+        }
+        String base="https://api.github.com/repos/"+repo;
+        JSONObject pull=scoped.getJson(base+"/pulls/"+number);
+        JSONObject head=pull.getJSONObject("head");
+        if(removed){
+            JSONObject against=pull.getJSONObject("base");
+            String baseSha=against.getString("sha"),headSha=head.getString("sha");
+            if(!CommitDetailController.validSha(baseSha)||!CommitDetailController.validSha(headSha))
+                throw new IllegalStateException("GitHub не вернул ревизии PR.");
+            JSONObject compare=scoped.getJson(base+"/compare/"+baseSha+"..."+headSha);
+            return new ChangedFileVersion(repo,compare.getJSONObject("merge_base_commit").getString("sha"),path);
+        }
+        JSONObject headRepository=head.optJSONObject("repo");
+        return new ChangedFileVersion(headRepository==null?repo:headRepository.optString("full_name",repo),
+                                      head.getString("sha"),path);
     }
 
     private void renderFilePreview(String scope,FilePreviewController.Preview preview,String downloadUrl){
@@ -7899,6 +8191,15 @@ public class MainActivity extends Activity {
         TextView status=text("Строки "+(from+1)+"–"+to+" из "+lines.length+" · страница "+(page+1)+"/"+totalPages,11,false);status.setTextColor(MUTED);status.setGravity(Gravity.CENTER);content.addView(status);
         String slice=numberedSlice(lines,from,to);TextView code=text("",12,false);code.setTypeface(android.graphics.Typeface.MONOSPACE);code.setTextIsSelectable(true);code.setHorizontallyScrolling(true);code.setBackground(round(CARD,14,BORDER,1));code.setPadding(dp(12),dp(12),dp(12),dp(12));
         code.setText(CodeHighlighter.highlight(slice,name,TEXT,MUTED,GREEN,blend(SUBTLE,Color.YELLOW,0.40f),query));content.addView(code,new LinearLayout.LayoutParams(-1,-2));
+        if(requestedLine>0&&currentScroll!=null){
+            ScrollView scroll=currentScroll; final int within=line-from-1;
+            code.post(()->{
+                if(scroll!=currentScroll||!code.isAttachedToWindow()||code.getLayout()==null||within>=code.getLayout().getLineCount())return;
+                android.graphics.Rect rect=new android.graphics.Rect(0,0,code.getWidth(),code.getHeight());
+                scroll.offsetDescendantRectToMyCoords(code,rect);
+                scroll.scrollTo(0,rect.top+code.getTotalPaddingTop()+code.getLayout().getLineTop(within));
+            });
+        }
         LinearLayout pager=new LinearLayout(this);Button prev=compactButton("← Предыдущие");prev.setEnabled(page>0);prev.setOnClickListener(v->renderCodeViewer(full,name,raw,Math.max(1,line-pageSize),query));pager.addView(prev,new LinearLayout.LayoutParams(0,dp(46),1));Button next=compactButton("Следующие →");next.setEnabled(page<totalPages-1);next.setOnClickListener(v->renderCodeViewer(full,name,raw,Math.min(lines.length,line+pageSize),query));LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(0,dp(46),1);np.setMargins(dp(6),0,0,0);pager.addView(next,np);content.addView(pager);
     }
 
@@ -7917,7 +8218,7 @@ public class MainActivity extends Activity {
     private void showCopyLinesDialog(String name,String raw){LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);final EditText from=new EditText(this);from.setHint("С строки");from.setInputType(InputType.TYPE_CLASS_NUMBER);final EditText to=new EditText(this);to.setHint("По строку");to.setInputType(InputType.TYPE_CLASS_NUMBER);box.addView(from);box.addView(to);new SheetDialog.Builder(this).setTitle("Копировать диапазон").setView(box).setPositiveButton("Копировать",(d,w)->{String[] lines=raw.replace("\r","").split("\n",-1);int a=1,b=lines.length;try{a=Integer.parseInt(from.getText().toString());}catch(Exception ignored){}try{b=Integer.parseInt(to.getText().toString());}catch(Exception ignored){}a=Math.max(1,Math.min(lines.length,a));b=Math.max(a,Math.min(lines.length,b));StringBuilder out=new StringBuilder();for(int i=a-1;i<b;i++){if(out.length()>0)out.append('\n');out.append(lines[i]);}ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cm!=null)cm.setPrimaryClip(ClipData.newPlainText(name+":"+a+"-"+b,out.toString()));toast("Строки "+a+"–"+b+" скопированы");}).setNegativeButton("Отмена",null).show();}
 
     private void showReadme(String full,String readme){setCurrentScreen(() -> showReadme(full,readme));shell("README",true);repoSectionHeader(full,"README","Документация проекта",R.drawable.ic_repository);showReadmeInline(full,readme);}
-    private void showReadmeInline(String full,String readme){sectionTitle("README",null);addTranslatableMarkdownCard("readme:"+full,readme,prefs.getString("cache_repo_updated_"+full,""));}
+    private void showReadmeInline(String full,String readme){sectionTitle("README",null);addTranslatableMarkdownCard("readme:"+full,readme,prefs.getString(accountStateKey("cache_repo_updated_"+full),""));}
 
     // ---- Translation: prose only, through the user's connected AI, small chips instead of big buttons ----
     private final java.util.concurrent.ConcurrentHashMap<String,Boolean> repoPrivacy=new java.util.concurrent.ConcurrentHashMap<>();
@@ -8041,9 +8342,20 @@ public class MainActivity extends Activity {
         TextView view=text("",sp,false);
         view.setTextIsSelectable(true);
         view.setLineSpacing(0,1.12f);
-        view.setAutoLinkMask(Linkify.WEB_URLS|Linkify.EMAIL_ADDRESSES);
+        SpannableStringBuilder linked=buildMarkdownSpannable(source==null?"":source);
+        Linkify.addLinks(linked,Linkify.WEB_URLS|Linkify.EMAIL_ADDRESSES);
+        for(android.text.style.URLSpan span:linked.getSpans(0,linked.length(),android.text.style.URLSpan.class)){
+            app.githubble.mobile.navigation.GitHubDestination dest=app.githubble.mobile.navigation.GitHubDestination.parse(span.getURL());
+            if(dest==null)continue;
+            int start=linked.getSpanStart(span),end=linked.getSpanEnd(span),flags=linked.getSpanFlags(span);
+            linked.removeSpan(span);
+            linked.setSpan(new android.text.style.ClickableSpan(){
+                @Override public void onClick(View widget){openGitHubDestination(dest);}
+            },start,end,flags);
+        }
+        view.setText(linked);
         view.setLinksClickable(true);
-        view.setText(buildMarkdownSpannable(source==null?"":source));
+        view.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
         return view;
     }
 
@@ -9445,7 +9757,7 @@ public class MainActivity extends Activity {
                                                 +"\nВетка: "+pr.branch
                                                 +"\nИзменения попадут в main только после merge.")
                                             .setPositiveButton("Открыть Pull Request",
-                                                    (d,w)->openWeb(pr.url))
+                                                    (d,w)->openRequiredGitHubDestination(pr.url))
                                             .setNegativeButton("Закрыть",null).show();
                                     });
                                 }catch(Exception error){
@@ -9503,11 +9815,18 @@ public class MainActivity extends Activity {
                                     openWeb("https://github.com/"+name+"/commit/"+commit);
                                 }
                                 @Override public void openRemoteFile(JSONObject file){
-                                    String url=file.optString("raw_url","");
-                                    if(!url.startsWith("https://"))return;
-                                    String name=file.optString("filename","Файл");
-                                    navigate(()->showRemotePreview(name,url,
-                                            file.optString("blob_url","")));
+                                    String path=file.optString("filename","");
+                                    String resolved=detail.commit.optString("sha",sha);
+                                    if("removed".equals(file.optString("status"))){
+                                        JSONArray parents=detail.commit.optJSONArray("parents");
+                                        JSONObject parent=parents==null?null:parents.optJSONObject(0);
+                                        resolved=parent==null?"":parent.optString("sha","");
+                                    }
+                                    final String ref=resolved;
+                                    if(path.isEmpty()||!CommitDetailController.validSha(ref)){
+                                        errorDialog("Файл коммита","Исходная ревизия файла не найдена.");return;
+                                    }
+                                    navigate(()->showChangedFile(path,scoped->new ChangedFileVersion(full,ref,path)));
                                 }
                                 @Override public boolean canRestoreHistoricalFile(){
                                     if(!isSignedIn())return false;
@@ -11163,6 +11482,47 @@ public class MainActivity extends Activity {
     boolean isSignedIn(){return oauth!=null&&oauth.hasUsableToken();}
     String currentAccountId(){return api.accountScope();}
     void accountRequiredCard(String message){TextView note=text(message,14,false);note.setTextColor(MUTED);card(note);Button login=button("Войти через GitHub");login.setOnClickListener(v->navigate(this::showProfile));content.addView(login,new LinearLayout.LayoutParams(-1,dp(50)));}
+    private void openRequiredGitHubDestination(String url){
+        app.githubble.mobile.navigation.GitHubDestination dest=app.githubble.mobile.navigation.GitHubDestination.parse(url);
+        if(dest==null){errorDialog("Ссылка GitHub","Не удалось определить адрес объекта.");return;}
+        openGitHubDestination(dest);
+    }
+
+    private void openGitHubDestination(app.githubble.mobile.navigation.GitHubDestination dest){
+        String full=dest.repository;
+        switch(dest.kind){
+            case REPOSITORY: navigate(()->showRepository(full));break;
+            case COMMIT: navigate(()->showCommitDetail(full,dest.sha));break;
+            case ISSUE: navigate(()->showIssueDetail(full,(int)dest.id));break;
+            case PULL:
+                int number=(int)dest.id;
+                if(dest.tail.isEmpty())navigate(()->showPullDetail(full,number,dest.fragment));
+                else if("files".equals(dest.tail.get(0)))navigate(()->showPullFiles(full,number));
+                else if("commits".equals(dest.tail.get(0))){
+                    if(dest.tail.size()==2)navigate(()->showCommitDetail(full,dest.tail.get(1)));
+                    else navigate(()->showPullCommits(full,number));
+                }else navigate(()->restorePullChecks(full,number));
+                break;
+            case RUN:
+                if(dest.job>0)navigate(()->showNativeJobLog(full,dest.id,dest.job));
+                else navigate(()->showBuildRunDetail(full,dest.id));
+                break;
+            case BLOB:
+            case TREE: navigate(()->showLinkedRepositoryPath(dest));break;
+        }
+    }
+
+    private void scrollToNativeCard(View view){
+        ScrollView scroll=currentScroll;
+        if(scroll==null)return;
+        view.post(()->{
+            if(scroll!=currentScroll || !view.isAttachedToWindow())return;
+            android.graphics.Rect position=new android.graphics.Rect(0,0,view.getWidth(),view.getHeight());
+            scroll.offsetDescendantRectToMyCoords(view,position);
+            scroll.smoothScrollTo(0,position.top);
+        });
+    }
+
     void openWeb(String url){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){toast("Не удалось открыть ссылку");}}
     String formatGitHubDate(String iso){if(iso==null||iso.isEmpty())return "";try{java.time.Instant instant=java.time.Instant.parse(iso);java.time.format.DateTimeFormatter formatter=java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm",new Locale("ru")).withZone(java.time.ZoneId.systemDefault());return formatter.format(instant);}catch(Exception e){return iso.length()>=10?iso.substring(0,10):iso;}}
     private String isoNow(){return java.time.Instant.now().toString();}
@@ -11622,6 +11982,9 @@ public class MainActivity extends Activity {
             final String sharedText=i.getStringExtra(Intent.EXTRA_TEXT);
             final String sharedSubject=i.getStringExtra(Intent.EXTRA_SUBJECT)==null?"":i.getStringExtra(Intent.EXTRA_SUBJECT);
             i.setAction(null);
+            app.githubble.mobile.navigation.GitHubDestination target=
+                    app.githubble.mobile.navigation.GitHubDestination.parse(sharedText.trim());
+            if(target!=null){openGitHubDestination(target);return;}
             openRoot(()->toolsScreens.share(sharedSubject,sharedText));
             return;
         }
@@ -11683,7 +12046,7 @@ public class MainActivity extends Activity {
             case "repo_pulls": showRepoPulls(a.optString("full")); break;
             case "repo_releases": showRepoReleases(a.optString("full")); break;
             case "issue": showIssueDetail(a.optString("full"),a.optInt("number")); break;
-            case "pull": showPullDetail(a.optString("full"),a.optInt("number")); break;
+            case "pull": showPullDetail(a.optString("full"),a.optInt("number"),a.optString("anchor")); break;
             case "commit": showCommitDetail(a.optString("full"),a.optString("sha")); break;
             case "pull_checks": restorePullChecks(a.optString("full"),a.optInt("number")); break;
             case "repository_admin": restoreRepositoryAdmin(a.optString("full")); break;

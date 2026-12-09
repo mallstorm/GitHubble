@@ -220,8 +220,7 @@ public final class CommitDetailScreen {
         String patch=file.optString("patch","");
         if(patch.isEmpty()){
             addTo(target,label("GitHub не предоставил текстовый patch: файл бинарный или изменение слишком большое.",12,false,muted),0,7);
-            String raw=file.optString("raw_url","");
-            if(raw.startsWith("https://"))
+            if(!file.optString("filename","").isEmpty())
                 addTo(target,action("Предпросмотр файла",()->actions.openRemoteFile(file)),0,5);
             return;
         }
