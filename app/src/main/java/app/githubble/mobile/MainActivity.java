@@ -4600,6 +4600,7 @@ public class MainActivity extends Activity {
             return;
         }
         final String account=BuildMonitor.account(this);
+        settingsActionRow("Скачанные сборки","Файлы из Download/GitHubble",()->navigate(this::showUnpackedArtifacts));
         final long generation=screenGeneration.get();
         Set<String> watched=BuildMonitor.watched(this);
         if(!focus.isEmpty()&&!watched.contains(focus)){
@@ -4865,6 +4866,64 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void showUnpackedArtifacts(){
+        setCurrentScreen(this::showUnpackedArtifacts);
+        shell("Скачанные сборки",false);
+        String account=BuildMonitor.account(this);
+        JSONArray rows=app.githubble.mobile.build.BuildArtifactAutoDelivery.records(this);
+        int shown=0;
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i);
+            if(row==null||account.isEmpty()||!account.equals(row.optString("account")))continue;
+            final long id=row.optLong("download_id");
+            settingsActionRow(row.optString("name","Артефакт"),artifactLabel(row),()->navigate(()->showUnpackedArtifact(id)));
+            shown++;
+        }
+        if(shown==0)settingsRow("Пока нет скачанных сборок","При включённой автозагрузке новые сборки появятся здесь.");
+    }
+
+    private String artifactLabel(JSONObject row){
+        long run=row.optLong("run_id");
+        return row.optString("repo")+" · сборка №"+(run>0?Long.toString(run):"—")+" · артефакт №"
+                +row.optLong("artifact_id")+" · "+java.text.DateFormat.getDateTimeInstance().format(
+                new java.util.Date(row.optLong("downloaded_at",System.currentTimeMillis())));
+    }
+
+    private void showUnpackedArtifact(long id){
+        setCurrentScreen(()->showUnpackedArtifact(id));
+        shell("Скачанный артефакт",false);
+        JSONObject row=app.githubble.mobile.build.BuildArtifactAutoDelivery.find(this,id);
+        if(row==null){settingsRow("Артефакт недоступен","Проверьте выбранный GitHub-аккаунт.");return;}
+        settingsRow(row.optString("name","Артефакт"),artifactLabel(row));
+        settingsRow("Папка на устройстве","Download/"+row.optString("folder"));
+        if(row.has("error"))settingsRow("Автораспаковка не завершена",row.optString("error"));
+        JSONArray files=row.optJSONArray("files");
+        if(files==null)return;
+        for(int i=0;i<files.length();i++){
+            JSONObject f=files.optJSONObject(i);
+            if(f==null)continue;
+            String name=f.optString("name"), problem=f.optString("error");
+            if(!problem.isEmpty()){settingsRow(name,problem);continue;}
+            boolean apk=f.optBoolean("apk");
+            settingsActionRow((apk?"Установить: ":"Открыть: ")+name,
+                    apk?"Android попросит подтверждение":"Из папки распакованного артефакта",()->{
+                if(app.githubble.mobile.build.BuildArtifactAutoDelivery.find(this,id)==null)return;
+                Uri uri=Uri.parse(f.optString("uri"));
+                if(!"content".equals(uri.getScheme()))return;
+                try{
+                    if(apk&&!getPackageManager().canRequestPackageInstalls()){
+                        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:"+getPackageName())));
+                        toast("Разреши установку для GitHubble, затем снова нажми «Установить».");
+                        return;
+                    }
+                    startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri,f.optString("mime"))
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                }catch(Exception failure){toast("Файл удалён или нет приложения для открытия.");}
+            });
+        }
+    }
+
     private void showBuildMonitorSettings(){
         setCurrentScreen(this::showBuildMonitorSettings);
         shell("Мониторинг сборок",false);
@@ -4885,9 +4944,11 @@ public class MainActivity extends Activity {
         settingsToggleRow("Уведомления о сборках",
                 "Новые запуски, результаты Actions и готовые артефакты",
                 "build_notifications",true);
-        settingsToggleRow("Только последняя успешная сборка · Wi-Fi",
-                "Автоскачивание одного APK из новейшей успешной сборки каждого проекта; старые версии — только вручную",
+        settingsToggleRow("Автоскачивание и распаковка",
+                "Новые успешные сборки · Wi-Fi · Download/GitHubble · установка APK только вручную",
                 "build_auto_apk",false);
+        settingsActionRow("Скачанные сборки","Папки, ID, время загрузки и распакованные файлы",
+                ()->navigate(this::showUnpackedArtifacts));
         settingsActionRow("Центр сборок","Посмотреть запуски и скачать APK",
                 ()->navigate(this::showBuildCenter));
         TextView hint=text("Мониторинг всех сборок и уведомления работают отдельно от автоскачивания. "+
@@ -11605,6 +11666,12 @@ public class MainActivity extends Activity {
     }
 
     private void handleIntent(Intent i){
+        if(i != null && app.githubble.mobile.build.BuildArtifactAutoDelivery.OPEN.equals(i.getAction())){
+            long download=i.getLongExtra("download_id",-1L);
+            i.setAction(null);
+            openRoot(()->showUnpackedArtifact(download));
+            return;
+        }
         if(i != null && BuildMonitor.OPEN_ACTION.equals(i.getAction())){
             i.setAction(null);
             openRoot(this::showBuildCenter);

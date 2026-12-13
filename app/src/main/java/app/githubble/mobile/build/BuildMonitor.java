@@ -175,6 +175,7 @@ public final class BuildMonitor {
     /** The initial snapshot is a baseline, not a flood of notifications for historical runs. */
     public static synchronized int scan(Context context,boolean emitNotifications) throws Exception{
         if(account(context).isEmpty())return 0;
+        BuildArtifactDeliveryJob.recover(context);
         if(!prefs(context).getBoolean(PREF_ENABLED,true))return 0;
         Set<String> repositories=watched(context);
         if(repositories.isEmpty())return 0;
@@ -327,10 +328,12 @@ public final class BuildMonitor {
         SharedPreferences p=prefs(context);
         String prefix="build_"+owner+"_";
         String queuedKey=prefix+"auto_v2_queued_run_"+repo;
-        if(!successful&&p.getLong(queuedKey,0L)==runId)
-            p.edit().remove(queuedKey)
-                    .putLong(prefix+"auto_v2_retry_at_"+repo,
-                            System.currentTimeMillis()+AUTO_RETRY_DELAY_MS).apply();
+        if(!successful){
+            SharedPreferences.Editor edit=p.edit().remove(prefix+"auto_v3_artifact_"+info.optLong("artifact_id"))
+                    .putLong(prefix+"auto_v2_retry_at_"+repo,System.currentTimeMillis()+AUTO_RETRY_DELAY_MS);
+            if(p.getLong(queuedKey,0L)==runId)edit.remove(queuedKey);
+            edit.apply();
+        }
     }
 
     private static void autoDownloadLatest(Context context,String repo,JSONArray runs,
@@ -346,29 +349,24 @@ public final class BuildMonitor {
             return;
         }
         long baseline=p.getLong(baselineKey,0L);
-        final String queuedKey=prefix+"auto_v2_queued_run_"+repo;
-        long queued=p.getLong(queuedKey,0L);
-        JSONObject artifact=BuildAutoDownloadPolicy.selectArtifact(runs,baseline,queued);
-        if(artifact==null || System.currentTimeMillis()<
-                p.getLong(prefix+"auto_v2_retry_at_"+repo,0L))return;
-        // Check again after artifact discovery: disabling downloads must not
-        // be undone by a background scan that started before the user toggled it.
-        if(!p.getBoolean("build_auto_apk",false))return;
-        try{
-            long downloadId=BuildArtifactDownloads.enqueue(
-                    context,repo,artifact,true,latest);
-            p.edit().putLong(queuedKey,latest)
-                    .remove(prefix+"auto_v2_retry_at_"+repo).commit();
-            if(!p.getBoolean("build_auto_apk",false)){
-                DownloadManager dm=context.getSystemService(DownloadManager.class);
-                if(dm!=null)dm.remove(downloadId);
-                p.edit().remove(queuedKey).apply();
+        long legacyRun=p.getLong(prefix+"auto_v2_queued_run_"+repo,0L);
+        if(System.currentTimeMillis()<p.getLong(prefix+"auto_v2_retry_at_"+repo,0L))return;
+        int started=0;
+        for(JSONObject artifact:BuildAutoDownloadPolicy.eligible(runs,Math.max(baseline,legacyRun))){
+            if(started>=4||!p.getBoolean("build_auto_apk",false))break;
+            long artifactId=artifact.optLong("id"), runId=artifact.optLong("owning_run");
+            String queuedKey=prefix+"auto_v3_artifact_"+artifactId;
+            if(p.contains(queuedKey))continue;
+            try{
+                long downloadId=BuildArtifactDownloads.enqueue(context,repo,artifact,true,runId);
+                p.edit().putLong(queuedKey,downloadId).remove(prefix+"auto_v2_retry_at_"+repo).remove(prefix+"auto_error").commit();
+                started++;
+            }catch(Exception error){
+                p.edit().putString(prefix+"auto_error",
+                        error.getMessage()==null?"Ошибка автосохранения":error.getMessage())
+                        .putLong(prefix+"auto_v2_retry_at_"+repo,System.currentTimeMillis()+AUTO_RETRY_DELAY_MS).apply();
+                break;
             }
-        }catch(Exception error){
-            p.edit().putString(prefix+"auto_error",
-                    error.getMessage()==null?"Ошибка автосохранения":error.getMessage())
-                    .putLong(prefix+"auto_v2_retry_at_"+repo,
-                            System.currentTimeMillis()+AUTO_RETRY_DELAY_MS).apply();
         }
     }
 
@@ -408,7 +406,7 @@ public final class BuildMonitor {
             }catch(Exception ignored){}
             if(incomplete){
                 dm.remove(downloadId);
-                prefs.edit().remove(key).apply();
+                prefs.edit().remove(key).remove(prefix+"auto_v3_artifact_"+artifactId).apply();
             }
         }
     }

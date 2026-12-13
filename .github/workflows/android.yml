@@ -6,7 +6,7 @@ name: GitHubble Android checks and release
 # so a temporarily exhausted Actions artifact-storage quota cannot block production builds.
 # Use workflow_dispatch with full_validation=true for lint + emulator regressions.
 # PR builds never use release-signing secrets; release signing is main-only.
-# Working/backup branches do not publish builds.
+# Other working/backup branches do not publish builds.
 on:
   workflow_dispatch:
     inputs:
@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main]
+    branches: [main, feature/action-artifact-autosave]
   pull_request:
     branches: [main]
 
@@ -197,6 +197,23 @@ jobs:
           path: dist-pr/*
           if-no-files-found: error
           retention-days: 1
+
+      - name: Export artifact autosave preview
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/action-artifact-autosave'
+        run: |
+          mkdir -p dist-preview
+          cp app/build/outputs/apk/debug/app-debug.apk "dist-preview/GitHubble-artifact-autosave-${{ github.run_id }}-debug.apk"
+          (cd dist-preview && sha256sum *.apk > SHA256SUMS.txt)
+          printf '%s\n' "$GITHUB_SHA" > dist-preview/SOURCE_COMMIT.txt
+
+      - name: Upload artifact autosave preview
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/action-artifact-autosave'
+        uses: actions/upload-artifact@v4
+        with:
+          name: GitHubble-artifact-autosave-${{ github.run_id }}-APK
+          path: dist-preview/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Sign release APK
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.HAS_RELEASE_SIGNING == 'true'

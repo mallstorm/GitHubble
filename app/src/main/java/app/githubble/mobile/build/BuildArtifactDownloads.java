@@ -3,23 +3,17 @@ package app.githubble.mobile.build;
 import android.app.DownloadManager;
 import android.net.ConnectivityManager;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Environment;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.Locale;
+import java.io.IOException;
 import org.json.JSONObject;
 import app.githubble.mobile.security.SecureStore;
 
 /** Resolve the one-minute Actions download URL on demand, never forward OAuth to CDN. */
 public final class BuildArtifactDownloads {
     private BuildArtifactDownloads(){}
-    private static String filename(String name){
-        String cleaned=(name==null?"artifact":name).replaceAll("[^A-Za-z0-9._-]","_");
-        if(cleaned.length()>75)cleaned=cleaned.substring(0,75);
-        return cleaned.isEmpty()?"artifact":cleaned;
-    }
     public static long enqueue(Context context,String repo,JSONObject artifact)throws Exception {
         return enqueue(context,repo,artifact,false);
     }
@@ -47,7 +41,19 @@ public final class BuildArtifactDownloads {
         }
         if(artifact.optBoolean("expired",false))throw new IllegalStateException(
                 "Срок хранения артефакта истёк");
-        String token=new SecureStore(context).get("github_token");
+        long bytes=artifact.optLong("size_in_bytes",0L);
+        if(bytes>BuildArtifactArchive.MAX_DOWNLOAD)throw new IllegalStateException("Архив превышает лимит 512 МиБ");
+        final String account;
+        final String token;
+        synchronized(SecureStore.SESSION_LOCK){
+            account=BuildMonitor.account(context);
+            token=new SecureStore(context).get("github_token");
+        }
+        JSONObject workflow=artifact.optJSONObject("workflow_run");
+        if(runId<=0&&workflow!=null)runId=workflow.optLong("id",0L);
+        final long requestedAt=System.currentTimeMillis();
+        final String folder=BuildArtifactArchive.folder(repo,runId,id,requestedAt);
+
         if(token.isEmpty())throw new IllegalStateException("Требуется вход в GitHub");
         URL api=new URL("https://api.github.com/repos/"+repo+
                 "/actions/artifacts/"+id+"/zip");
@@ -75,7 +81,7 @@ public final class BuildArtifactDownloads {
                 url.getHost().isEmpty()||url.getUserInfo()!=null)
             throw new IllegalStateException("Небезопасная ссылка загрузки");
         // GitHub's signed Actions URL is handed to DownloadManager WITHOUT credentials.
-        String local=filename(artifact.optString("name","artifact"))+"-"+id+".zip";
+        String local=BuildArtifactArchive.safePart(artifact.optString("name","artifact"))+"-"+id+".zip";
         DownloadManager.Request request=new DownloadManager.Request(url);
         request.setTitle(local);
         request.setDescription(repo+" · GitHub Actions");
@@ -84,16 +90,24 @@ public final class BuildArtifactDownloads {
                 DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
         request.setAllowedOverMetered(!automatic);
         request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
-                "GitHubble/"+local);
+                (automatic?folder:"GitHubble")+"/"+local);
         DownloadManager dm=(DownloadManager)context.getSystemService(Context.DOWNLOAD_SERVICE);
         if(dm==null)throw new IllegalStateException("Загрузки Android недоступны");
-        long downloadId=dm.enqueue(request);
-        SharedPreferences.Editor edit=BuildMonitor.prefs(context).edit();
-        JSONObject info=new JSONObject().put("repo",repo).put("name",local)
-                .put("artifact_id",id).put("automatic",automatic)
-                .put("run_id",runId).put("account",BuildMonitor.account(context));
-        if(expect!=null&&expect.length()>0)info.put("expect",expect);
-        edit.putString("build_download_"+downloadId,info.toString()).commit();
-        return downloadId;
+        synchronized(SecureStore.SESSION_LOCK){
+            if(!account.equals(BuildMonitor.account(context))
+                    || (automatic&&!BuildMonitor.prefs(context).getBoolean("build_auto_apk",false)))
+                throw new IllegalStateException("Настройки загрузки или аккаунт изменились");
+            long downloadId=dm.enqueue(request);
+            JSONObject info=new JSONObject().put("repo",repo).put("name",local).put("folder",automatic?folder:"")
+                    .put("artifact_id",id).put("automatic",automatic).put("requested_at",requestedAt)
+                    .put("run_id",runId).put("account",account)
+                    .put("digest",artifact.optString("digest",""));
+            if(expect!=null&&expect.length()>0)info.put("expect",expect);
+            if(!BuildMonitor.prefs(context).edit().putString("build_download_"+downloadId,info.toString()).commit()){
+                dm.remove(downloadId);
+                throw new IOException("Не удалось сохранить очередь загрузки");
+            }
+            return downloadId;
+        }
     }
 }
