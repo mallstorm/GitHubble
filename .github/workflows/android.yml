@@ -198,13 +198,50 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Export artifact autosave preview
+      - name: Enable KVM for preview install smoke
         if: github.event_name == 'push' && github.ref == 'refs/heads/feature/action-artifact-autosave'
         run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install parallel preview on Android 13 emulator
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/action-artifact-autosave'
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            ./gradlew --no-daemon -PGITHUBBLE_CI_EMULATOR_ABI=x86_64 assembleDebug
+            adb install app/build/outputs/apk/debug/app-debug.apk
+            ./gradlew --no-daemon -PGITHUBBLE_ARTIFACT_PREVIEW=true -PGITHUBBLE_CI_EMULATOR_ABI=x86_64 assembleDebug
+            adb install app/build/outputs/apk/debug/app-debug.apk
+            adb shell pm path app.githubble.mobile.debug | grep -q '^package:'
+            adb shell pm path app.githubble.mobile.artifactpreview | grep -q '^package:'
+            adb shell am start -W -n app.githubble.mobile.artifactpreview/app.githubble.mobile.MainActivity
+
+      - name: Export and verify ARM64 artifact autosave preview
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/action-artifact-autosave'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon -PGITHUBBLE_ARTIFACT_PREVIEW=true assembleDebug
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          "$BT/apksigner" verify --verbose --print-certs "$APK"
+          "$BT/zipalign" -c -P 16 4 "$APK"
+          "$BT/aapt2" dump badging "$APK" > preview-apk.txt
+          grep -q "^package: name='app.githubble.mobile.artifactpreview'" preview-apk.txt
+          grep -q "^native-code: 'arm64-v8a'" preview-apk.txt
+          "$BT/aapt2" dump xmltree "$APK" --file AndroidManifest.xml > preview-manifest.txt
+          if grep -Eq 'android:testOnly.*0xffffffff' preview-manifest.txt; then echo 'APK is testOnly'; exit 1; fi
           mkdir -p dist-preview
-          cp app/build/outputs/apk/debug/app-debug.apk "dist-preview/GitHubble-artifact-autosave-${{ github.run_id }}-debug.apk"
+          cp "$APK" "dist-preview/GitHubble-artifact-preview-${{ github.run_id }}-arm64.apk"
           (cd dist-preview && sha256sum *.apk > SHA256SUMS.txt)
           printf '%s\n' "$GITHUB_SHA" > dist-preview/SOURCE_COMMIT.txt
+          cp preview-apk.txt dist-preview/APK_INFO.txt
 
       - name: Upload artifact autosave preview
         if: github.event_name == 'push' && github.ref == 'refs/heads/feature/action-artifact-autosave'

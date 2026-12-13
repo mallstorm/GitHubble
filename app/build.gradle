@@ -33,6 +33,7 @@ file('../version.properties').withInputStream { releaseVersion.load(it) }
 def appVersionName = releaseVersion.getProperty('VERSION_NAME')
 def appVersionCode = releaseVersion.getProperty('VERSION_CODE').toInteger()
 def releaseChannel = releaseVersion.getProperty('RELEASE_CHANNEL')
+def artifactPreview = providers.gradleProperty('GITHUBBLE_ARTIFACT_PREVIEW').orElse('false').get() == 'true'
 
 android {
     buildFeatures { buildConfig true }
@@ -42,6 +43,7 @@ android {
 
     defaultConfig {
         applicationId 'app.githubble.mobile'
+        manifestPlaceholders = [appLabel: '@string/app_name']
         minSdk 28
         targetSdk 36
         versionCode appVersionCode
@@ -56,7 +58,11 @@ android {
         }
     }
     buildTypes {
-        debug { applicationIdSuffix '.debug'; versionNameSuffix '-debug' }
+        debug {
+            applicationIdSuffix (artifactPreview ? '.artifactpreview' : '.debug')
+            versionNameSuffix (artifactPreview ? '-artifact-preview' : '-debug')
+            if (artifactPreview) manifestPlaceholders = [appLabel: 'GitHubble Preview']
+        }
         release {
             if (r8Smoke) signingConfig signingConfigs.debug
             ndk { debugSymbolLevel 'SYMBOL_TABLE' }
