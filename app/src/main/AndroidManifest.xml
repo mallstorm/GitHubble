@@ -53,6 +53,8 @@
             android:name=".build.BuildMonitorJobService"
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
+        <service android:name=".build.BuildArtifactDeliveryJob"
+            android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
         <receiver
             android:name=".build.BuildDownloadReceiver"
             android:exported="false">

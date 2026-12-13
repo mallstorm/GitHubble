@@ -40,6 +40,13 @@ public final class BuildDownloadReceiver extends BroadcastReceiver {
         if(id<0)return;
         String raw=BuildMonitor.prefs(context).getString("build_download_"+id,"");
         if(raw.isEmpty())return; // Never handle an unrelated system download.
+        try{
+            JSONObject info=new JSONObject(raw);
+            if(info.optBoolean("automatic")&&!info.optString("folder").isEmpty()){
+                BuildArtifactDeliveryJob.schedule(context,id);
+                return;
+            }
+        }catch(org.json.JSONException ignored){return;}
         PendingResult pending=goAsync();
         IO.execute(()->{
             try{complete(context.getApplicationContext(),id,raw);}
