@@ -222,7 +222,8 @@ jobs:
             --out "dist/GitHubble-${{ steps.version.outputs.name }}-release.apk" \
             "${RUNNER_TEMP}/githubble-aligned.apk"
           "${SDK_BIN}/apksigner" verify --verbose --print-certs "dist/GitHubble-${{ steps.version.outputs.name }}-release.apk" > dist/APK_VERIFICATION.txt
-          grep -q '^Signer #1 certificate SHA-256 digest: f854aab5d2c47a207087285541baf6edda92a6a69888d8476390dc9e2a0717c6          "${SDK_BIN}/aapt" dump badging "dist/GitHubble-${{ steps.version.outputs.name }}-release.apk" | grep '^package:' > dist/PACKAGE_INFO.txt
+          grep -q '^Signer #1 certificate SHA-256 digest: f854aab5d2c47a207087285541baf6edda92a6a69888d8476390dc9e2a0717c6$' dist/APK_VERIFICATION.txt || { echo "::error::Release certificate differs from GitHubble 1.0.0-rc4.2.119"; exit 1; }
+          "${SDK_BIN}/aapt" dump badging "dist/GitHubble-${{ steps.version.outputs.name }}-release.apk" | grep '^package:' > dist/PACKAGE_INFO.txt
           grep -q "name='app.githubble.mobile'" dist/PACKAGE_INFO.txt
           grep -q "versionCode='${{ steps.version.outputs.code }}'" dist/PACKAGE_INFO.txt
           rm -f "${RUNNER_TEMP}/githubble-release.p12" "${RUNNER_TEMP}/githubble-aligned.apk"
@@ -299,96 +300,6 @@ jobs:
           - Source ZIP and SHA-256 checksums correspond to this exact main commit.
           - Main releases are uploaded directly to GitHub Releases and do not consume Actions artifact storage.
           - Assets are published to the repository GitHub Releases page.
-          EOF
-
-          if gh release view "$tag" > /dev/null 2>&1; then
-            echo "Release $tag exists; refreshing its assets for this exact commit."
-            gh release upload "$tag" "${files[@]}" --clobber
-          else
-            gh release create "$tag" "${files[@]}" \
-              --target "$GITHUB_SHA" \
-              --title "GitHubble ${VERSION_NAME} (build ${GITHUB_SHA:0:12})" \
-              --notes-file "$RUNNER_TEMP/release-notes.md" \
-              --prerelease
-          fi
-
- dist/APK_VERIFICATION.txt || { echo "::error::Release certificate differs from GitHubble 1.0.0-rc4.2.119"; exit 1; }
-          "${SDK_BIN}/aapt" dump badging "dist/GitHubble-${{ steps.version.outputs.name }}-release.apk" | grep '^package:' > dist/PACKAGE_INFO.txt
-          grep -q "name='app.githubble.mobile'" dist/PACKAGE_INFO.txt
-          grep -q "versionCode='${{ steps.version.outputs.code }}'" dist/PACKAGE_INFO.txt
-          rm -f "${RUNNER_TEMP}/githubble-release.p12" "${RUNNER_TEMP}/githubble-aligned.apk"
-
-      - name: Record unavailable release signing
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.HAS_RELEASE_SIGNING != 'true'
-        shell: bash
-        run: |
-          mkdir -p dist
-          echo "Signed release not produced: configure the persistent GitHub release-signing secrets." > dist/SIGNING_INFO.txt
-
-      - name: Export APKs and exact main source tree
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/GitHubble-${{ steps.version.outputs.name }}-debug.apk"
-          cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/GitHubble-${{ steps.version.outputs.name }}-release-unsigned.apk"
-          git archive --format=zip --output="dist/GitHubble-${{ steps.version.outputs.name }}-main-sources.zip" HEAD
-          test -s "dist/GitHubble-${{ steps.version.outputs.name }}-main-sources.zip"
-          (cd dist; files=("GitHubble-${{ steps.version.outputs.name }}-debug.apk");
-            if [ -s "GitHubble-${{ steps.version.outputs.name }}-release.apk" ]; then files+=("GitHubble-${{ steps.version.outputs.name }}-release.apk"); fi
-            sha256sum "${files[@]}" > SHA256SUMS.txt)
-          (cd dist; sha256sum "GitHubble-${{ steps.version.outputs.name }}-main-sources.zip" > SOURCE_SHA256.txt)
-          printf '%s\n' "$(git rev-parse HEAD)" > dist/SOURCE_COMMIT.txt
-          test -s app/build/outputs/mapping/release/mapping.txt
-          cp app/build/outputs/mapping/release/mapping.txt dist/R8_MAPPING.txt
-          if [ -s app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip ]; then
-            python3 tools/export-native-symbols.py app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip dist/NATIVE_DEBUG_SYMBOLS.zip || echo "No native debug symbols to export"
-          fi
-
-      - name: Verify and publish main bundle directly to GitHub Releases
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          VERSION_NAME: ${{ steps.version.outputs.name }}
-        run: |
-          set -euo pipefail
-          [[ "$VERSION_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Invalid VERSION_NAME"; exit 1; }
-          test "$(cat dist/SOURCE_COMMIT.txt)" = "$GITHUB_SHA"
-          test -s "dist/GitHubble-${VERSION_NAME}-debug.apk"
-          test -s "dist/GitHubble-${VERSION_NAME}-main-sources.zip"
-          (cd dist; sha256sum -c SHA256SUMS.txt)
-          (cd dist; sha256sum -c SOURCE_SHA256.txt)
-
-          tag="build-${VERSION_NAME}-${GITHUB_SHA:0:12}"
-          files=(
-            "dist/GitHubble-${VERSION_NAME}-debug.apk"
-            "dist/GitHubble-${VERSION_NAME}-main-sources.zip"
-            dist/SHA256SUMS.txt
-            dist/SOURCE_SHA256.txt
-            dist/SOURCE_COMMIT.txt
-            dist/SIGNING_INFO.txt
-            dist/R8_MAPPING.txt
-          )
-          if [[ -s dist/NATIVE_DEBUG_SYMBOLS.zip ]]; then files+=(dist/NATIVE_DEBUG_SYMBOLS.zip); fi
-          signing_note="No production-signed Release APK was produced. Use the Debug APK for testing only."
-          if [[ -s "dist/GitHubble-${VERSION_NAME}-release.apk" ]]; then
-            files+=("dist/GitHubble-${VERSION_NAME}-release.apk" dist/APK_VERIFICATION.txt dist/PACKAGE_INFO.txt)
-            signing_note="A release-signed APK is included. Verify its certificate before updating an existing installation."
-          fi
-
-          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
-          Automated prerelease from the tested main commit ${GITHUB_SHA}.
-
-          - Version: ${VERSION_NAME}
-          - Debug APK: test build, not a production release. Its signing key may differ between CI runs; installation over an older APK is not guaranteed.
-          - ${signing_note}
-          - Unsigned Release APK is intentionally excluded because it cannot be installed as-is.
-          - Source ZIP and SHA-256 checksums correspond to this exact main commit.
-          - Main releases are uploaded directly to GitHub Releases and do not consume Actions artifact storage.
-          - The repository is private: downloading these assets requires authorized GitHub access.
           EOF
 
           if gh release view "$tag" > /dev/null 2>&1; then
