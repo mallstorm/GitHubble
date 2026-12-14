@@ -30,6 +30,7 @@ import app.githubble.mobile.security.SecureStore;
 /** Account-scoped Actions monitor. A completed build is not "APK ready" until artifacts exist. */
 public final class BuildMonitor {
     public static final String PREF_ENABLED="build_monitor_enabled";
+    public static final String AUTO_METERED="build_auto_metered";
     public static final String CHANNEL="githubble_build_updates_v1";
     public static final String OPEN_ACTION="app.githubble.mobile.OPEN_BUILDS";
     private BuildMonitor(){}
@@ -76,7 +77,11 @@ public final class BuildMonitor {
         if(previouslyWatched!=updated.contains(full)){
             editor.remove(scope(context)+"auto_v2_baseline_"+full)
                     .remove(scope(context)+"auto_v2_queued_run_"+full)
-                    .remove(scope(context)+"auto_v2_retry_at_"+full);
+                    .remove(scope(context)+"auto_v2_retry_at_"+full)
+                    .remove(scope(context)+"auto_error_"+full);
+            if(updated.contains(full)&&prefs(context).getBoolean("build_auto_apk",false))
+                editor.putLong(scope(context)+"auto_enabled_at_"+full,System.currentTimeMillis());
+            else editor.remove(scope(context)+"auto_enabled_at_"+full);
         }
         editor.apply();
         BuildMonitorJobService.reschedule(context);
@@ -302,8 +307,8 @@ public final class BuildMonitor {
         return changes;
     }
     /**
-     * Explicit opt-in. Enabling starts a fresh baseline on the NEXT successful
-     * GitHub scan; it never downloads historical artifacts at activation.
+     * Explicit opt-in. Record activation before starting the next scan so that
+     * a run completed in the meantime is not lost in the baseline.
      * Turning it off cancels automatic downloads that have not yet completed.
      */
     public static void setAutoDownloadEnabled(Context context,boolean enabled){
@@ -313,10 +318,25 @@ public final class BuildMonitor {
         for(String repo:watched(context)){
             edit.remove(prefix+"auto_v2_baseline_"+repo);
             edit.remove(prefix+"auto_v2_queued_run_"+repo);
-            edit.remove(prefix+"auto_v2_retry_at_"+repo);
+            edit.remove(prefix+"auto_v2_retry_at_"+repo).remove(prefix+"auto_error_"+repo);
+            if(enabled)edit.putLong(prefix+"auto_enabled_at_"+repo,System.currentTimeMillis());
+            else edit.remove(prefix+"auto_enabled_at_"+repo);
         }
         edit.commit();
-        if(!enabled)cancelAutomaticDownloads(context,true);
+        if(enabled)BuildMonitorJobService.checkNow(context,false);
+        else cancelAutomaticDownloads(context,true);
+    }
+
+    public static void setAutoMetered(Context c,boolean on){
+        SharedPreferences.Editor e=prefs(c).edit().putBoolean(AUTO_METERED,on);
+        for(String repo:watched(c))
+            e.remove(scope(c)+"auto_v2_retry_at_"+repo).remove(scope(c)+"auto_error_"+repo);
+        e.apply();
+        if(on)BuildMonitorJobService.checkNow(c,false);
+    }
+
+    public static String autoStatus(Context c,String repo){
+        return prefs(c).getString(scope(c)+"auto_error_"+repo,"");
     }
 
     public static void downloadFinished(Context context,JSONObject info,boolean successful){
@@ -343,26 +363,34 @@ public final class BuildMonitor {
         final String baselineKey=prefix+"auto_v2_baseline_"+repo;
         long latest=BuildAutoDownloadPolicy.latestSuccessfulRunId(runs);
         if(!p.contains(baselineKey)){
-            // Migration from the old "download every historical APK" implementation
-            // also lands here. No automatic requests on this first scan.
+            // The first scan can already contain a run that completed after activation.
+            // Preserve a baseline for historical archives and evaluate that run by timestamp.
             p.edit().putLong(baselineKey,latest).commit();
-            return;
         }
         long baseline=p.getLong(baselineKey,0L);
         long legacyRun=p.getLong(prefix+"auto_v2_queued_run_"+repo,0L);
+        long enabledAt=p.getLong(prefix+"auto_enabled_at_"+repo,0L);
+        java.util.List<JSONObject> candidates=BuildAutoDownloadPolicy.eligible(runs,Math.max(baseline,legacyRun),enabledAt);
+        if(candidates.isEmpty())return;
+        if(!BuildArtifactDownloads.autoNetworkAvailable(context)){
+            p.edit().putString(prefix+"auto_error_"+repo,"Ожидает Wi-Fi или разрешения на мобильную сеть").apply();
+            return;
+        }
+        if(p.getString(prefix+"auto_error_"+repo,"").startsWith("Ожидает Wi-Fi"))
+            p.edit().remove(prefix+"auto_error_"+repo).apply();
         if(System.currentTimeMillis()<p.getLong(prefix+"auto_v2_retry_at_"+repo,0L))return;
         int started=0;
-        for(JSONObject artifact:BuildAutoDownloadPolicy.eligible(runs,Math.max(baseline,legacyRun))){
+        for(JSONObject artifact:candidates){
             if(started>=4||!p.getBoolean("build_auto_apk",false))break;
             long artifactId=artifact.optLong("id"), runId=artifact.optLong("owning_run");
             String queuedKey=prefix+"auto_v3_artifact_"+artifactId;
             if(p.contains(queuedKey))continue;
             try{
                 long downloadId=BuildArtifactDownloads.enqueue(context,repo,artifact,true,runId);
-                p.edit().putLong(queuedKey,downloadId).remove(prefix+"auto_v2_retry_at_"+repo).remove(prefix+"auto_error").commit();
+                p.edit().putLong(queuedKey,downloadId).remove(prefix+"auto_v2_retry_at_"+repo).remove(prefix+"auto_error_"+repo).commit();
                 started++;
             }catch(Exception error){
-                p.edit().putString(prefix+"auto_error",
+                p.edit().putString(prefix+"auto_error_"+repo,
                         error.getMessage()==null?"Ошибка автосохранения":error.getMessage())
                         .putLong(prefix+"auto_v2_retry_at_"+repo,System.currentTimeMillis()+AUTO_RETRY_DELAY_MS).apply();
                 break;

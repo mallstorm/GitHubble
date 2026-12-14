@@ -76,11 +76,22 @@ public final class BuildMonitorJobService extends JobService {
             BuildAdaptiveScheduler.reconcile(context);
             return;
         }
+        checkNow(context,true);
+    }
+
+    public static void checkNow(Context context,boolean notify) {
+        checkNow(context,notify,null);
+    }
+
+    public static void checkNow(Context context,boolean notify,Runnable complete) {
         Context app = context.getApplicationContext();
         WORK.submit(() -> {
-            try { BuildMonitor.scan(app, true); }
+            try { BuildMonitor.scan(app, notify); }
             catch (Exception ignored) {}
-            finally { BuildAdaptiveScheduler.reconcile(app); }
+            finally {
+                BuildAdaptiveScheduler.reconcile(app);
+                if(complete!=null)complete.run();
+            }
         });
     }
 }

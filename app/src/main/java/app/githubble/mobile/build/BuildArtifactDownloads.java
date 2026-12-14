@@ -14,6 +14,15 @@ import app.githubble.mobile.security.SecureStore;
 /** Resolve the one-minute Actions download URL on demand, never forward OAuth to CDN. */
 public final class BuildArtifactDownloads {
     private BuildArtifactDownloads(){}
+    static boolean autoNetworkAvailable(Context context) {
+        ConnectivityManager connection=context.getSystemService(ConnectivityManager.class);
+        if(connection==null)return false;
+        android.net.Network active=connection.getActiveNetwork();
+        android.net.NetworkCapabilities capabilities=active==null?null:connection.getNetworkCapabilities(active);
+        return capabilities!=null&&(capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                ||BuildMonitor.prefs(context).getBoolean(BuildMonitor.AUTO_METERED,false));
+    }
+
     public static long enqueue(Context context,String repo,JSONObject artifact)throws Exception {
         return enqueue(context,repo,artifact,false);
     }
@@ -31,14 +40,8 @@ public final class BuildArtifactDownloads {
         long id=artifact.optLong("id",0);
         if(id<=0||repo==null||!repo.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))
             throw new IllegalArgumentException("Некорректный артефакт GitHub");
-        if(automatic){
-            ConnectivityManager connectivity=(ConnectivityManager)context.getSystemService(
-                    Context.CONNECTIVITY_SERVICE);
-            if(connectivity==null||connectivity.getActiveNetworkInfo()==null||
-                    !connectivity.getActiveNetworkInfo().isConnected()||
-                    connectivity.isActiveNetworkMetered())
-                throw new IllegalStateException("Автосохранение ожидает Wi-Fi или другую безлимитную сеть");
-        }
+        if(automatic&&!autoNetworkAvailable(context))
+            throw new IllegalStateException("Автосохранение ожидает Wi-Fi или разрешения на мобильную сеть");
         if(artifact.optBoolean("expired",false))throw new IllegalStateException(
                 "Срок хранения артефакта истёк");
         long bytes=artifact.optLong("size_in_bytes",0L);
@@ -88,7 +91,7 @@ public final class BuildArtifactDownloads {
         request.setMimeType("application/zip");
         request.setNotificationVisibility(
                 DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-        request.setAllowedOverMetered(!automatic);
+        request.setAllowedOverMetered(!automatic||BuildMonitor.prefs(context).getBoolean(BuildMonitor.AUTO_METERED,false));
         request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
                 (automatic?folder:"GitHubble")+"/"+local);
         DownloadManager dm=(DownloadManager)context.getSystemService(Context.DOWNLOAD_SERVICE);

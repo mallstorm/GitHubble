@@ -267,7 +267,7 @@ jobs:
           set -euo pipefail
           [[ "$VERSION_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Invalid VERSION_NAME"; exit 1; }
           test "$(cat dist/SOURCE_COMMIT.txt)" = "$GITHUB_SHA"
-          if [[ "$VERSION_NAME" == "1.0.0-rc4.2.120" ]]; then test -s "dist/GitHubble-${VERSION_NAME}-release.apk" || { echo "::error::Signed Release APK is required for 1.0.0-rc4.2.120"; exit 1; }; fi
+          if [[ "$VERSION_NAME" == "1.0.0-rc4.2.121" ]]; then test -s "dist/GitHubble-${VERSION_NAME}-release.apk" || { echo "::error::Signed Release APK is required for 1.0.0-rc4.2.121"; exit 1; }; fi
           test -s "dist/GitHubble-${VERSION_NAME}-debug.apk"
           test -s "dist/GitHubble-${VERSION_NAME}-main-sources.zip"
           (cd dist; sha256sum -c SHA256SUMS.txt)

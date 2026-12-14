@@ -4879,7 +4879,32 @@ public class MainActivity extends Activity {
             settingsActionRow(row.optString("name","Артефакт"),artifactLabel(row),()->navigate(()->showUnpackedArtifact(id)));
             shown++;
         }
-        if(shown==0)settingsRow("Пока нет скачанных сборок","При включённой автозагрузке новые сборки появятся здесь.");
+        if(!prefs.getBoolean("build_auto_apk",false)){
+            settingsActionRow("Автоскачивание выключено","Включить в настройках мониторинга",
+                    ()->navigate(this::showBuildMonitorSettings));
+        }else{
+            for(String repo:BuildMonitor.watched(this)){
+                String status=BuildMonitor.autoStatus(this,repo);
+                if(!status.isEmpty())settingsRow(repo,status);
+            }
+            for(java.util.Map.Entry<String,?> entry:prefs.getAll().entrySet()){
+                if(!entry.getKey().startsWith("build_download_")||!(entry.getValue() instanceof String))continue;
+                try{
+                    JSONObject pending=new JSONObject((String)entry.getValue());
+                    if(pending.optBoolean("automatic")&&!account.isEmpty()&&account.equals(pending.optString("account")))
+                        settingsRow(pending.optString("name","Артефакт"),"В очереди, скачивается или распаковывается");
+                }catch(org.json.JSONException ignored){}
+            }
+            if(shown==0)settingsRow("Пока нет скачанных сборок","Здесь появятся архивы новых успешных запусков Actions.");
+            settingsActionRow("Проверить сейчас","Обновить состояние автозагрузки",()->{
+                final View screenContent=content;
+                toast("Проверяю артефакты Actions");
+                app.githubble.mobile.build.BuildMonitorJobService.checkNow(getApplicationContext(),false,
+                        ()->runOnUiThread(()->{
+                            if(!isFinishing()&&!isDestroyed()&&content==screenContent)showUnpackedArtifacts();
+                        }));
+            });
+        }
     }
 
     private String artifactLabel(JSONObject row){
@@ -4945,15 +4970,17 @@ public class MainActivity extends Activity {
                 "Новые запуски, результаты Actions и готовые артефакты",
                 "build_notifications",true);
         settingsToggleRow("Автоскачивание и распаковка",
-                "Новые успешные сборки · Wi-Fi · Download/GitHubble · установка APK только вручную",
+                "Новые архивы Actions · Download/GitHubble · установка APK только вручную",
                 "build_auto_apk",false);
+        settingsToggleRow("Автоскачивание по мобильной сети",
+                "По умолчанию только безлимитная сеть; архив до 150 МиБ",
+                BuildMonitor.AUTO_METERED,false);
         settingsActionRow("Скачанные сборки","Папки, ID, время загрузки и распакованные файлы",
                 ()->navigate(this::showUnpackedArtifacts));
         settingsActionRow("Центр сборок","Посмотреть запуски и скачать APK",
                 ()->navigate(this::showBuildCenter));
         TextView hint=text("Мониторинг всех сборок и уведомления работают отдельно от автоскачивания. "+
-                "При включении автосохранения первая синхронизация устанавливает исходную точку без загрузки прошлых сборок. "+
-                "Последующие изменения отслеживаются. "+
+                "Скачиваются новые артефакты Actions после включения, но не файлы из GitHub Releases. "+
                 "Фоновые проверки Android могут задерживаться; мгновенные FCM-push "+
                 "требуют отдельного серверного подключения.",11,false);
         hint.setTextColor(MUTED);card(hint);
@@ -11096,6 +11123,7 @@ public class MainActivity extends Activity {
             toggle.setChecked(prefs.getBoolean(key,defaultValue));
             toggle.setOnCheckedChangeListener((v,on)->{
                 if("build_auto_apk".equals(key))BuildMonitor.setAutoDownloadEnabled(this,on);
+                else if(BuildMonitor.AUTO_METERED.equals(key))BuildMonitor.setAutoMetered(this,on);
                 else prefs.edit().putBoolean(key,on).apply();
             });
             row.addView(toggle);

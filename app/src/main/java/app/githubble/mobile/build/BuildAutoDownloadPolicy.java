@@ -42,13 +42,24 @@ public final class BuildAutoDownloadPolicy {
         return bestApkArtifact(newest.optJSONArray("artifacts"));
     }
 
+    /** Skip archives completed before opt-in, including on the very first scan. */
+    public static boolean completedSince(JSONObject run,long enabledAt){
+        if(enabledAt<=0)return false;
+        try{return java.time.Instant.parse(run.optString("updated_at")).toEpochMilli()>=enabledAt;}
+        catch(java.time.DateTimeException ignored){return false;}
+    }
+
     /** All eligible artifacts from newly successful runs in the monitor's discovery window. */
     public static java.util.List<JSONObject> eligible(JSONArray runs,long baseline){
+        return eligible(runs,baseline,0L);
+    }
+
+    public static java.util.List<JSONObject> eligible(JSONArray runs,long baseline,long enabledAt){
         java.util.List<JSONObject> result=new java.util.ArrayList<>();
         if(runs==null)return result;
         for(int i=0;i<runs.length();i++){
             JSONObject run=runs.optJSONObject(i);
-            if(run==null||run.optLong("id")<=baseline||!"completed".equals(run.optString("status"))
+            if(run==null||(run.optLong("id")<=baseline&&!completedSince(run,enabledAt))||!"completed".equals(run.optString("status"))
                     ||!"success".equals(run.optString("conclusion")))continue;
             JSONArray artifacts=run.optJSONArray("artifacts");
             if(artifacts==null)continue;
