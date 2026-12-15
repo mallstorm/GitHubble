@@ -65,17 +65,21 @@ public final class BuildArtifactAutoDelivery {
         try{
             int status;
             try(Cursor row=dm.query(new DownloadManager.Query().setFilterById(download))){
-                if(row==null||!row.moveToFirst()){finished=true;return;}
+                if(row==null||!row.moveToFirst()){
+                    BuildMonitor.finishAuto(c,info,false,"Загрузка прервана, архив не получен");
+                    finished=true;return;
+                }
                 status=row.getInt(row.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
                 if(status!=DownloadManager.STATUS_SUCCESSFUL && status!=DownloadManager.STATUS_FAILED)return;
                 long bytes=row.getLong(row.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
                 if (bytes>BuildArtifactArchive.MAX_DOWNLOAD) throw new IOException("Архив превышает лимит 512 МиБ");
             }
             if(status!=DownloadManager.STATUS_SUCCESSFUL){
-                BuildMonitor.downloadFinished(c,info,false);
-                throw new IOException("Не удалось скачать ZIP. Проверьте сеть и срок хранения артефакта.");
+                BuildMonitor.finishAuto(c,info,false,"Не удалось скачать ZIP. Проверьте сеть и срок хранения артефакта.");
+                finished=true;return; // No extraction or notification for a failed transfer.
             }
-            if(!BuildMonitor.prefs(c).getBoolean("build_auto_apk",false)){finished=true;return;}
+            if(!BuildMonitor.prefs(c).getBoolean("build_auto_apk",false)
+                    ||!BuildMonitor.isWatched(c,info.optString("repo"))){finished=true;return;}
             stage=java.nio.file.Files.createTempDirectory(c.getCacheDir().toPath(),"artifact-").toFile();
             verifyArchiveDigest(dm,download,info.optString("digest"));
             List<String> paths;
@@ -110,9 +114,14 @@ public final class BuildArtifactAutoDelivery {
             remember(c,record);
             published=true;
             saveVerdict(c,record,apks);
-            BuildMonitor.downloadFinished(c,info,true);
+            boolean verifiedApkSaved=false;
+            for(int i=0;i<apks.length();i++){
+                JSONObject apk=apks.optJSONObject(i);
+                if(apk!=null&&"PASS".equals(apk.optString("status"))){verifiedApkSaved=true;break;}
+            }
+            BuildMonitor.finishAuto(c,info,true,verifiedApkSaved?"":"ZIP распакован, но пригодный APK не найден");
             finished=true;
-            notify(c,record,created.isEmpty()?"Артефакт без доступных файлов":"Артефакт распакован");
+            if(verifiedApkSaved)notify(c,record,"Артефакт распакован");
         }catch(InterruptedIOException interrupted){
             throw new InterruptedException();
         }catch(InterruptedException stopped){throw stopped;
@@ -123,7 +132,8 @@ public final class BuildArtifactAutoDelivery {
                     JSONObject row=new JSONObject(info.toString()).put("download_id",download)
                             .put("downloaded_at",System.currentTimeMillis()).put("error",
                                     failure instanceof IOException ? failure.getMessage() : "Автораспаковка не удалась");
-                    remember(c,row);notify(c,row,"Артефакт не распакован");
+                    remember(c,row);
+                    BuildMonitor.finishAuto(c,info,true,"ZIP скачан, но не распакован: "+row.optString("error"));
                 }catch(Exception ignored){}
             }
         }finally{
@@ -247,6 +257,7 @@ public final class BuildArtifactAutoDelivery {
     }
 
     private static void notify(Context c,JSONObject row,String title){
+        if(!BuildMonitor.prefs(c).getBoolean("build_notifications",true))return;
         if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                 !=android.content.pm.PackageManager.PERMISSION_GRANTED)return;
         NotificationManager nm=c.getSystemService(NotificationManager.class);
@@ -258,7 +269,7 @@ public final class BuildArtifactAutoDelivery {
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent target=PendingIntent.getActivity(c,(int)id,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         String subtitle=row.optString("repo")+" · сборка №"+row.optLong("run_id")+" · артефакт №"+row.optLong("artifact_id");
-        nm.notify("unpacked-"+id,1,new Notification.Builder(c,BuildMonitor.CHANNEL)
+        nm.notify(BuildMonitor.notificationTag(BuildMonitor.account(c),row.optString("repo")),1,new Notification.Builder(c,BuildMonitor.CHANNEL)
                 .setSmallIcon(R.drawable.ic_repository).setContentTitle(title+": "+row.optString("name"))
                 .setContentText(subtitle).setContentIntent(target).setAutoCancel(true)
                 .setStyle(new Notification.BigTextStyle().bigText(subtitle)).build());

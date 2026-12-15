@@ -4,7 +4,6 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.zip.*;
-import org.json.*;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
@@ -37,19 +36,5 @@ public class BuildArtifactArchiveTest {
             assertThrows(IOException.class,()->BuildArtifactArchive.unpack(zip(names),
                     Files.createTempDirectory("unsafe-artifact-test").toFile()));
         }
-    }
-    @Test public void autosavesNewSuccessfulArtifactsWithoutReplayingHistory()throws Exception{
-        JSONArray runs=new JSONArray();
-        for(int run:new int[]{105,103,101}){
-            JSONArray items=new JSONArray().put(new JSONObject().put("id",run*10).put("size_in_bytes",32))
-                    .put(new JSONObject().put("id",run*10+1).put("size_in_bytes",48))
-                    .put(new JSONObject().put("id",run*10+2).put("size_in_bytes",32).put("expired",true));
-            runs.put(new JSONObject().put("id",run).put("status","completed")
-                    .put("conclusion",run==105?"failure":"success").put("artifacts",items));
-        }
-        List<JSONObject> out=BuildAutoDownloadPolicy.eligible(runs,101);
-        assertEquals(2,out.size());
-        assertEquals(103L,out.get(0).optLong("owning_run"));
-        assertEquals(1031L,out.get(1).optLong("id"));
     }
 }

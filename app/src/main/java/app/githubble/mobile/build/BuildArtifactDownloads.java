@@ -19,7 +19,8 @@ public final class BuildArtifactDownloads {
         if(connection==null)return false;
         android.net.Network active=connection.getActiveNetwork();
         android.net.NetworkCapabilities capabilities=active==null?null:connection.getNetworkCapabilities(active);
-        return capabilities!=null&&(capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        return capabilities!=null&&capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                &&(capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                 ||BuildMonitor.prefs(context).getBoolean(BuildMonitor.AUTO_METERED,false));
     }
 
@@ -89,7 +90,7 @@ public final class BuildArtifactDownloads {
         request.setTitle(local);
         request.setDescription(repo+" · GitHub Actions");
         request.setMimeType("application/zip");
-        request.setNotificationVisibility(
+        request.setNotificationVisibility(automatic?DownloadManager.Request.VISIBILITY_VISIBLE:
                 DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
         request.setAllowedOverMetered(!automatic||BuildMonitor.prefs(context).getBoolean(BuildMonitor.AUTO_METERED,false));
         request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
@@ -98,13 +99,15 @@ public final class BuildArtifactDownloads {
         if(dm==null)throw new IllegalStateException("Загрузки Android недоступны");
         synchronized(SecureStore.SESSION_LOCK){
             if(!account.equals(BuildMonitor.account(context))
-                    || (automatic&&!BuildMonitor.prefs(context).getBoolean("build_auto_apk",false)))
+                    || (automatic&&(!BuildMonitor.prefs(context).getBoolean("build_auto_apk",false)
+                    ||!BuildMonitor.isWatched(context,repo))))
                 throw new IllegalStateException("Настройки загрузки или аккаунт изменились");
             long downloadId=dm.enqueue(request);
             JSONObject info=new JSONObject().put("repo",repo).put("name",local).put("folder",automatic?folder:"")
                     .put("artifact_id",id).put("automatic",automatic).put("requested_at",requestedAt)
                     .put("run_id",runId).put("account",account)
                     .put("digest",artifact.optString("digest",""));
+            if(automatic)info.put("queue_policy",4);
             if(expect!=null&&expect.length()>0)info.put("expect",expect);
             if(!BuildMonitor.prefs(context).edit().putString("build_download_"+downloadId,info.toString()).commit()){
                 dm.remove(downloadId);

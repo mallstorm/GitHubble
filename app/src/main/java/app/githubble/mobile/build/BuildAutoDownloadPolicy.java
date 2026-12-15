@@ -49,30 +49,20 @@ public final class BuildAutoDownloadPolicy {
         catch(java.time.DateTimeException ignored){return false;}
     }
 
-    /** All eligible artifacts from newly successful runs in the monitor's discovery window. */
-    public static java.util.List<JSONObject> eligible(JSONArray runs,long baseline){
-        return eligible(runs,baseline,0L);
+    public static final int MAX_ATTEMPTS=3;
+
+    /** One candidate, no historical fallback and no unrelated ZIPs. */
+    public static JSONObject latestAutomaticArtifact(JSONArray runs,long enabledAt,long resolvedRun){
+        JSONObject run=newestSuccessfulRun(runs);
+        if(run==null||run.optLong("id")<=resolvedRun||!completedSince(run,enabledAt))return null;
+        JSONObject apk=bestApkArtifact(run.optJSONArray("artifacts"));
+        if(apk==null)return null;
+        try{return new JSONObject(apk.toString()).put("owning_run",run.optLong("id"));}
+        catch(org.json.JSONException invalid){return null;}
     }
 
-    public static java.util.List<JSONObject> eligible(JSONArray runs,long baseline,long enabledAt){
-        java.util.List<JSONObject> result=new java.util.ArrayList<>();
-        if(runs==null)return result;
-        for(int i=0;i<runs.length();i++){
-            JSONObject run=runs.optJSONObject(i);
-            if(run==null||(run.optLong("id")<=baseline&&!completedSince(run,enabledAt))||!"completed".equals(run.optString("status"))
-                    ||!"success".equals(run.optString("conclusion")))continue;
-            JSONArray artifacts=run.optJSONArray("artifacts");
-            if(artifacts==null)continue;
-            for(int j=0;j<artifacts.length();j++){
-                JSONObject a=artifacts.optJSONObject(j);
-                if(a==null||a.optLong("id")<=0||a.optBoolean("expired")||a.optLong("size_in_bytes")<=0
-                        ||a.optLong("size_in_bytes")>MAX_ARTIFACT_BYTES)continue;
-                try{result.add(new JSONObject(a.toString()).put("owning_run",run.optLong("id")));}
-                catch(org.json.JSONException ignored){}
-            }
-        }
-        result.sort(java.util.Comparator.comparingLong(a->a.optLong("owning_run")));
-        return result;
+    static boolean mayAttempt(long run,long recordedRun,int attempts,long retryAt,long now){
+        return run!=recordedRun||(attempts<MAX_ATTEMPTS&&now>=retryAt);
     }
 
     public static JSONObject bestApkArtifact(JSONArray artifacts){
@@ -90,9 +80,12 @@ public final class BuildAutoDownloadPolicy {
                     name.contains("win64")||name.contains("linux")||name.contains("macos")||
                     name.contains("report")||name.contains("lint")||name.contains("mapping")||
                     name.contains("log")||name.contains("test-results"))continue;
-            int score=name.contains("apk")?3:name.contains("android")?2:
-                    name.contains("githubble")?1:0;
-            if(score>maxScore){maxScore=score;best=item;}
+            if(!name.matches(".*(?:^|[^a-z0-9])apk(?:[^a-z0-9]|$).*"))continue;
+            int score=(name.contains("release")||name.contains("signed"))&&!name.contains("unsigned")?3:
+                    name.contains("debug")?1:2;
+            if(score>maxScore||(score==maxScore&&best!=null&&item.optLong("id")>best.optLong("id"))){
+                maxScore=score;best=item;
+            }
         }
         return best;
     }
