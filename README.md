@@ -4,9 +4,9 @@ Android-клиент GitHub с русскоязычным интерфейсом
 
 ## Текущая версия
 
-- Version: `1.0.0-rc4.2.125`
-- versionCode: `172`
-- release channel: `rc4.2.125`
+- Version: `1.0.0`
+- versionCode: `180`
+- release channel: `stable`
 - applicationId: `app.githubble.mobile`
 - minSdk: `28`
 - targetSdk / compileSdk: `36`
@@ -84,4 +84,4 @@ export GITHUB_CLIENT_ID='ваш-публичный-client-id'
 
 Основная ветка — `main`. Изменения в коде рекомендуется вносить через pull request и прогонять проверки Android.
 
-**Текущий эталон исходников: GitHubble `1.0.0-rc4.2.125`, versionCode `172`.**
+**Текущий эталон исходников: GitHubble `1.0.0`, versionCode `180`.**
