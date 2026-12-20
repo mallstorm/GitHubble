@@ -65,7 +65,7 @@ final class RepoSettingsMore {
                 if (r.failed()) k.small(top, "Повторить упавшие", () -> k.run("Actions", "Повтор запущен", () -> actions(full), () -> ActionsOps.rerun(a.api, full, r.id, true)));
                 if (!r.running()) k.small(top, "Повторить всё", () -> k.run("Actions", "Повтор запущен", () -> actions(full), () -> ActionsOps.rerun(a.api, full, r.id, false)));
                 if (r.running()) k.small(top, "Отменить", () -> k.run("Actions", "Запуск отменяется", () -> actions(full), () -> ActionsOps.cancel(a.api, full, r.id)));
-                k.small(bottom, "На сайте", () -> a.openWeb(r.url));
+                k.small(bottom, "Запуск", () -> a.openNativeBuildRun(full,r.id));
                 if (!r.running()) { final Button del = k.small(bottom, "Удалить", () -> k.confirm("Удалить запуск?", r.title, "Удалить", () -> k.run("Actions", "Запуск удалён", () -> actions(full), () -> ActionsOps.deleteRun(a.api, full, r.id)))); del.setTextColor(0xFFC34F48); }
                 runBox.addView(row);
             }

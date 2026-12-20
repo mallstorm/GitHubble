@@ -39,6 +39,7 @@ public final class AgentChatUiInstrumentation extends Instrumentation {
       if (!new app.githubble.mobile.security.SecureStore(getTargetContext())
           .get("github_token")
           .isEmpty()) throw new AssertionError("Clean test profile required");
+      verifyRepositoryQuestionDispatch();
       storage(); // Creates the legacy v3 archive fixture before any test opens its v4 database.
       UnifiedAgentUiChecks.run(getTargetContext());
       File directory = getTargetContext().getExternalFilesDir("agent-ui");
@@ -67,7 +68,9 @@ public final class AgentChatUiInstrumentation extends Instrumentation {
                               Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
           waitForIdleSync();
           SystemClock.sleep(350);
-          if (theme.equals("light") && scale.equals("1.0")) {verifyNativeTools(app);ChangeReviewUiChecks.run(this,app);
+          if (theme.equals("light") && scale.equals("1.0")) {
+            verifyDnsRoutingScreen(app);
+            verifyNativeTools(app);ChangeReviewUiChecks.run(this,app);
           Stage3UiChecks.run(this,app);}
           if(theme.equals("blue")&&scale.equals("1.0"))ThemeUiChecks.run(this,app);
           if(theme.equals("light")||theme.equals("blue"))RepositoryUiChecks.run(this,app);
@@ -442,6 +445,77 @@ public final class AgentChatUiInstrumentation extends Instrumentation {
           }
         });
     if (failure.get() != null) throw new AssertionError(failure.get());
+  }
+
+  /** Exercise the actual pre-send classifier on Android ICU, not only on a host JVM. */
+  private void verifyDnsRoutingScreen(Activity activity) {
+    main(() -> {
+      app.githubble.mobile.network.AiNetwork.initialize(activity);
+      app.githubble.mobile.network.DnsSettings previous = app.githubble.mobile.network.AiNetwork.dnsSettings();
+      String name = "DNS Emulator Fixture";
+      String endpoint = "https://dns.example.com/dns-query";
+      java.util.ArrayDeque<Runnable> tasks = new java.util.ArrayDeque<>();
+      android.app.Dialog dialog = null;
+      app.githubble.mobile.network.AiNetwork.save("system","");
+      app.githubble.mobile.network.AiNetwork.upsertDns("",name,"doh",endpoint,"","");
+      try {
+        dialog = new app.githubble.mobile.ui.DnsRoutingScreen(activity,
+            new app.githubble.mobile.ui.GitAgentUi(activity, android.graphics.Color.WHITE),
+            tasks::addLast).show();
+        View root = dialog.getWindow().getDecorView();
+        tasks.removeFirst().run(); // Local snapshot only.
+        check(find(root, "Текущий DNS") != null, "DNS current section missing");
+        check(find(root, "Мои DNS") != null && find(root, "Добавить свой профиль") != null,
+            "DNS local profiles section missing");
+        check(find(root,"Источник каталога") == null, "Catalogue not collapsed initially");
+        clickDns(root,"Каталог");
+        check(find(root,"Источник каталога") != null, "Catalogue section did not open");
+        clickDns(root,"Диагностика");
+        check(find(root,"Проверить домен") != null, "Diagnostics section did not open");
+        clickDns(root,name);
+        TextView checkButton = (TextView) find(root,"Проверить этот DNS");
+        check(checkButton != null && checkButton.getMinHeight() >=
+            Math.round(48 * activity.getResources().getDisplayMetrics().density),
+            "DNS check button is missing or too small");
+        clickDns(root,"Применить");
+        check(endpoint.equals(app.githubble.mobile.network.AiNetwork.dnsSettings().getEndpoint()),
+            "Apply did not pin the resolver");
+        check(find(root,"DOH · Применён") != null, "Applied profile is not marked");
+        app.githubble.mobile.network.AiNetwork.save("system","");
+        int queued = tasks.size();
+        clickDns(root,"Проверить этот DNS");
+        check(tasks.size() == queued + 1, "Checking did not enqueue a resolver request");
+        check("system".equals(app.githubble.mobile.network.AiNetwork.dnsSettings().getMode()),
+            "Checking unexpectedly changed active DNS");
+        tasks.clear(); // No live network in this instrumented UI test.
+      } finally {
+        if(dialog != null)dialog.dismiss();
+        for(app.githubble.mobile.network.DnsProfile profile:app.githubble.mobile.network.AiNetwork.dnsProfiles().getLocalProfiles())
+          if(name.equals(profile.getName()))app.githubble.mobile.network.AiNetwork.removeDns(profile.getId());
+        app.githubble.mobile.network.AiNetwork.save(previous.getMode(),previous.getEndpoint());
+      }
+    });
+  }
+
+  private static void clickDns(View root,String label) {
+    View target=find(root,label);
+    while(target!=null&&!target.isClickable()&&target.getParent() instanceof View)
+      target=(View)target.getParent();
+    check(target!=null&&target.isClickable()&&target.performClick(),"DNS control not clickable: "+label);
+  }
+
+  private static void verifyRepositoryQuestionDispatch() {
+    String cotton = "Репозиторий Cotton видишь?";
+    check(cotton.equals(DirectAnswers.repositoryQuery(cotton, new JSONArray())),
+        "Exact Android repository lookup did not route");
+    check(DirectAnswers.isRepositoryLookup(cotton), "Exact lookup fell back to inventory");
+    check(DirectAnswers.handles("Сколько репозиториев видно?"),
+        "Android classifier did not recognise Russian inventory");
+    check(!DirectAnswers.isRepositoryLookup("Покажи все репозитории"),
+        "Inventory was incorrectly classified as a single repo");
+    check(DirectAnswers.repositoryQuery("Привет", new JSONArray()) == null,
+        "Ordinary chat was intercepted by GitHub lookup");
+    android.util.Log.i("GitHubbleAgent", "PASS: Android ICU repository lookup and ordinary chat");
   }
 
   private static void check(boolean condition, String message) {

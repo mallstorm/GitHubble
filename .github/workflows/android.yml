@@ -165,7 +165,7 @@ jobs:
             timeout -k 5s 30s adb pull /sdcard/Android/data/app.githubble.mobile.debug/files/ui-screenshots/. dist-pr/screenshots/
 
       - name: Export PR test APK and exact tested source tree
-        if: ${{ success() && github.event_name == 'pull_request' }}
+        if: ${{ success() && github.event_name == 'pull_request' && steps.version.outputs.name != '1.0.0' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -189,7 +189,7 @@ jobs:
           printf '%s\n' "TEST DEBUG APK ONLY: PR validation, not a signed production Release." > dist-pr/SIGNING_INFO.txt
 
       - name: Publish PR test APK and sources
-        if: ${{ success() && github.event_name == 'pull_request' }}
+        if: ${{ success() && github.event_name == 'pull_request' && steps.version.outputs.name != '1.0.0' }}
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -272,6 +272,22 @@ jobs:
           test -s "dist/GitHubble-${VERSION_NAME}-main-sources.zip"
           (cd dist; sha256sum -c SHA256SUMS.txt)
           (cd dist; sha256sum -c SOURCE_SHA256.txt)
+
+          if [[ "$VERSION_NAME" == "1.0.0" ]]; then
+            release="dist/GitHubble-${VERSION_NAME}-release.apk"
+            test -s "$release" || { echo "::error::Production-signed APK is required"; exit 1; }
+            tag="v${VERSION_NAME}"
+            if gh release view "$tag" > /dev/null 2>&1; then
+              echo "::error::Stable tag already exists; never overwrite a stable release"
+              exit 1
+            fi
+            gh release create "$tag" "$release" \
+              "dist/GitHubble-${VERSION_NAME}-main-sources.zip" \
+              dist/APK_VERIFICATION.txt dist/PACKAGE_INFO.txt dist/SOURCE_COMMIT.txt dist/SOURCE_SHA256.txt \
+              --target "$GITHUB_SHA" --title "GitHubble ${VERSION_NAME}" --latest \
+              --notes-file release/RELEASE_NOTES_RU.md
+            exit 0
+          fi
 
           tag="build-${VERSION_NAME}-${GITHUB_SHA:0:12}"
           files=(

@@ -47,7 +47,7 @@ final class RepoSettingsOps {
                 k.small(top, "Править", () -> editRelease(full, r));
                 k.small(top, "Файлы", () -> assets(full, r));
                 k.small(top, "+ Файл", () -> uploadAsset(full, r));
-                k.small(top, "На сайте", () -> a.openWeb(r.url));
+                k.small(top, "Релиз", () -> a.openNativeRelease(full,r.id));
                 final Button del = k.small(bottom, "Удалить", () -> deleteRelease(full, r));
                 del.setTextColor(0xFFC34F48);
                 releaseBox.addView(row);
@@ -191,7 +191,7 @@ final class RepoSettingsOps {
                     final Button no = k.small(buttons, "Отклонить", () -> review(full, item, false));
                     no.setTextColor(0xFFC34F48);
                 }
-                k.small(buttons, "На сайте", () -> a.openWeb(item.url));
+                k.small(buttons, "Запуск", () -> a.openNativeBuildRun(full,item.runId));
                 box.addView(row);
             }
         });

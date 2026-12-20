@@ -68,6 +68,38 @@ public class PromptPrefixCacheTest {
         assertNull(PromptPrefixCache.usage(new JSONObject("{\"prompt_tokens\":33}"),"openai-chat").cacheRead);
     }
 
+    @Test public void chatStreamWithoutUsageDoesNotUnboxAbsentInput() throws Exception {
+        PromptPrefixCache.StreamMeter m=new PromptPrefixCache.StreamMeter("openai-chat");
+        m.observe(null);
+        m.observe(new JSONObject());
+        PromptPrefixCache.Meter unavailable=m.snapshot();
+        assertNull(unavailable.input);
+        assertNull(unavailable.output);
+        assertNull(unavailable.cacheRead);
+        assertNull(unavailable.cacheWrite);
+        m.observe(new JSONObject().put("completion_tokens",12));
+        assertNull(m.snapshot().input);
+        assertEquals(Long.valueOf(12),m.snapshot().output);
+        m.observe(new JSONObject().put("prompt_tokens",0).put("prompt_tokens_details",new JSONObject().put("cached_tokens",0)));
+        assertEquals(Long.valueOf(0),m.snapshot().input);
+        assertEquals(Long.valueOf(0),m.snapshot().cacheRead);
+        assertNull(m.snapshot().cacheWrite);
+    }
+
+    @Test public void anthropicOutputOnlySnapshotPreservesMissingInput() throws Exception {
+        JSONObject usage=new JSONObject().put("output_tokens",9).put("cache_read_input_tokens",16);
+        PromptPrefixCache.Meter nonStreaming=PromptPrefixCache.usage(usage,"anthropic");
+        assertNull(nonStreaming.input);
+        assertEquals(Long.valueOf(9),nonStreaming.output);
+        assertEquals(Long.valueOf(16),nonStreaming.cacheRead);
+        PromptPrefixCache.StreamMeter m=new PromptPrefixCache.StreamMeter("anthropic");
+        m.observe(usage);
+        assertNull(m.snapshot().input);
+        m.observe(new JSONObject().put("input_tokens",0).put("cache_creation_input_tokens",4));
+        assertEquals(Long.valueOf(20),m.snapshot().input);
+        assertEquals(Long.valueOf(9),m.snapshot().output);
+    }
+
     @Test public void streamMeterKeepsCountersAcrossPartialSnapshots() throws Exception {
         PromptPrefixCache.StreamMeter m=new PromptPrefixCache.StreamMeter("anthropic");
         m.observe(new JSONObject("{\"input_tokens\":10,\"cache_read_input_tokens\":1500,\"cache_creation_input_tokens\":300,\"output_tokens\":1}"));

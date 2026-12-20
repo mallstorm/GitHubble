@@ -56,6 +56,8 @@ jobs:
             end
             puts "OneShot workflow YAML and bash syntax valid"
           ' "$RUNNER_TEMP/oneshot.yml"
+      - name: Test durable background runner
+        run: python3 -m unittest discover -s runner -v
       - name: Unit tests and compile
         run: ./gradlew --no-daemon --max-workers=2 test assembleDebug lintRelease
       - name: Check ARM64 artifact
