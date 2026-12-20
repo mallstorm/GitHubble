@@ -180,7 +180,6 @@ public final class BuildMonitor {
     /** The initial snapshot is a baseline, not a flood of notifications for historical runs. */
     public static synchronized int scan(Context context,boolean emitNotifications) throws Exception{
         if(account(context).isEmpty())return 0;
-        BuildArtifactDeliveryJob.recover(context);
         if(!prefs(context).getBoolean(PREF_ENABLED,true))return 0;
         Set<String> repositories=watched(context);
         if(repositories.isEmpty())return 0;
@@ -189,11 +188,18 @@ public final class BuildMonitor {
         GitHubApiClient api=new GitHubApiClient(store).bindCurrentSession();
         int changes=0;
         String prefix=scope(context);
-        if(!prefs(context).getBoolean(prefix+"auto_v2_migrated",false)){
-            // Stop the old algorithm's unfinished automatic requests on upgrade.
+        if(!prefs(context).getBoolean(prefix+"auto_v4_migrated",false)){
+            // Drop pending legacy automatic work, but keep downloaded files and manual transfers.
             cancelAutomaticDownloads(context,true);
-            prefs(context).edit().putBoolean(prefix+"auto_v2_migrated",true).commit();
+            SharedPreferences.Editor migration=prefs(context).edit().putBoolean(prefix+"auto_v4_migrated",true);
+            for(String repo:repositories){
+                migration.remove(prefix+"auto_v2_retry_at_"+repo).remove(prefix+"auto_error_"+repo);
+                if(!prefs(context).contains(prefix+"auto_enabled_at_"+repo))
+                    migration.putLong(prefix+"auto_enabled_at_"+repo,System.currentTimeMillis());
+            }
+            migration.commit();
         }
+        BuildArtifactDeliveryJob.recover(context);
         for(String repo:repositories){
             api.requireCurrentSession();
             // Explicitly selected repos only. No public GitHub search or guessing account access.
@@ -318,7 +324,8 @@ public final class BuildMonitor {
         for(String repo:watched(context)){
             edit.remove(prefix+"auto_v2_baseline_"+repo);
             edit.remove(prefix+"auto_v2_queued_run_"+repo);
-            edit.remove(prefix+"auto_v2_retry_at_"+repo).remove(prefix+"auto_error_"+repo);
+            edit.remove(prefix+"auto_v2_retry_at_"+repo).remove(prefix+"auto_error_"+repo)
+                    .remove(prefix+"auto_v4_attempt_run_"+repo).remove(prefix+"auto_v4_attempt_count_"+repo);
             if(enabled)edit.putLong(prefix+"auto_enabled_at_"+repo,System.currentTimeMillis());
             else edit.remove(prefix+"auto_enabled_at_"+repo);
         }
@@ -340,61 +347,75 @@ public final class BuildMonitor {
     }
 
     public static void downloadFinished(Context context,JSONObject info,boolean successful){
-        if(!info.optBoolean("automatic",false))return;
+        finishAuto(context,info,successful,successful?"":"Не удалось скачать ZIP");
+    }
+
+    static void finishAuto(Context context,JSONObject info,boolean terminal,String detail){
+        if(!info.optBoolean("automatic",false)||info.optInt("queue_policy")!=4)return;
         String repo=info.optString("repo","");
         String owner=info.optString("account","");
         long runId=info.optLong("run_id",0L);
         if(!valid(repo)||owner.isEmpty()||!owner.equals(account(context))||runId<=0)return;
         SharedPreferences p=prefs(context);
         String prefix="build_"+owner+"_";
-        String queuedKey=prefix+"auto_v2_queued_run_"+repo;
-        if(!successful){
-            SharedPreferences.Editor edit=p.edit().remove(prefix+"auto_v3_artifact_"+info.optLong("artifact_id"))
-                    .putLong(prefix+"auto_v2_retry_at_"+repo,System.currentTimeMillis()+AUTO_RETRY_DELAY_MS);
-            if(p.getLong(queuedKey,0L)==runId)edit.remove(queuedKey);
-            edit.apply();
+        if(!p.getBoolean("build_auto_apk",false)||!isWatched(context,repo)
+                ||p.getLong(prefix+"auto_v4_attempt_run_"+repo,0L)!=runId)return;
+        SharedPreferences.Editor edit=p.edit();
+        if(terminal){
+            String done=prefix+"auto_v4_done_"+repo;
+            edit.putLong(done,Math.max(runId,p.getLong(done,0L)))
+                    .remove(prefix+"auto_v2_retry_at_"+repo);
+        }else edit.putLong(prefix+"auto_v2_retry_at_"+repo,System.currentTimeMillis()+AUTO_RETRY_DELAY_MS);
+        if(detail.isEmpty())edit.remove(prefix+"auto_error_"+repo);
+        else{
+            boolean exhausted=!terminal&&p.getInt(prefix+"auto_v4_attempt_count_"+repo,0)>=BuildAutoDownloadPolicy.MAX_ATTEMPTS;
+            edit.putString(prefix+"auto_error_"+repo,exhausted?detail+" Скачайте вручную из истории.":detail);
         }
+        edit.commit();
     }
 
-    private static void autoDownloadLatest(Context context,String repo,JSONArray runs,
-                                           String prefix){
-        SharedPreferences p=prefs(context);
-        if(!p.getBoolean("build_auto_apk",false))return;
-        final String baselineKey=prefix+"auto_v2_baseline_"+repo;
-        long latest=BuildAutoDownloadPolicy.latestSuccessfulRunId(runs);
-        if(!p.contains(baselineKey)){
-            // The first scan can already contain a run that completed after activation.
-            // Preserve a baseline for historical archives and evaluate that run by timestamp.
-            p.edit().putLong(baselineKey,latest).commit();
+    private static boolean hasQueuedMonitorDownload(Context context){
+        String owner=account(context);
+        for(var entry:prefs(context).getAll().entrySet()){
+            if(!entry.getKey().startsWith("build_download_")||!(entry.getValue() instanceof String))continue;
+            try{
+                JSONObject info=new JSONObject((String)entry.getValue());
+                if(info.optInt("queue_policy")==4&&owner.equals(info.optString("account")))return true;
+            }catch(Exception ignored){}
         }
-        long baseline=p.getLong(baselineKey,0L);
-        long legacyRun=p.getLong(prefix+"auto_v2_queued_run_"+repo,0L);
-        long enabledAt=p.getLong(prefix+"auto_enabled_at_"+repo,0L);
-        java.util.List<JSONObject> candidates=BuildAutoDownloadPolicy.eligible(runs,Math.max(baseline,legacyRun),enabledAt);
-        if(candidates.isEmpty())return;
+        return false;
+    }
+
+    private static void autoDownloadLatest(Context context,String repo,JSONArray runs,String prefix){
+        SharedPreferences p=prefs(context);
+        if(!p.getBoolean("build_auto_apk",false)||!isWatched(context,repo))return;
+        JSONObject artifact=BuildAutoDownloadPolicy.latestAutomaticArtifact(runs,
+                p.getLong(prefix+"auto_enabled_at_"+repo,0L),p.getLong(prefix+"auto_v4_done_"+repo,0L));
+        if(artifact==null)return;
+        long artifactId=artifact.optLong("id"), runId=artifact.optLong("owning_run");
+        // Honour completed downloads from 4.2.121; the migration removes only unfinished IDs.
+        if(p.contains(prefix+"auto_v3_artifact_"+artifactId))return;
         if(!BuildArtifactDownloads.autoNetworkAvailable(context)){
-            p.edit().putString(prefix+"auto_error_"+repo,"Ожидает Wi-Fi или разрешения на мобильную сеть").apply();
+            p.edit().putString(prefix+"auto_error_"+repo,"Ожидает подтверждённое подключение или разрешение на мобильную сеть").apply();
             return;
         }
-        if(p.getString(prefix+"auto_error_"+repo,"").startsWith("Ожидает Wi-Fi"))
+        if(hasQueuedMonitorDownload(context))return;
+        String runKey=prefix+"auto_v4_attempt_run_"+repo, countKey=prefix+"auto_v4_attempt_count_"+repo;
+        long previous=p.getLong(runKey,0L);
+        int count=p.getInt(countKey,0);
+        long now=System.currentTimeMillis();
+        if(!BuildAutoDownloadPolicy.mayAttempt(runId,previous,count,p.getLong(prefix+"auto_v2_retry_at_"+repo,0L),now))return;
+        // Reserve the attempt before opening a short-lived GitHub download URL.
+        int attempt=runId==previous?count+1:1;
+        if(!p.edit().putLong(runKey,runId).putInt(countKey,attempt)
+                .putLong(prefix+"auto_v2_retry_at_"+repo,now+AUTO_RETRY_DELAY_MS).commit())return;
+        try{
+            BuildArtifactDownloads.enqueue(context,repo,artifact,true,runId);
             p.edit().remove(prefix+"auto_error_"+repo).apply();
-        if(System.currentTimeMillis()<p.getLong(prefix+"auto_v2_retry_at_"+repo,0L))return;
-        int started=0;
-        for(JSONObject artifact:candidates){
-            if(started>=4||!p.getBoolean("build_auto_apk",false))break;
-            long artifactId=artifact.optLong("id"), runId=artifact.optLong("owning_run");
-            String queuedKey=prefix+"auto_v3_artifact_"+artifactId;
-            if(p.contains(queuedKey))continue;
-            try{
-                long downloadId=BuildArtifactDownloads.enqueue(context,repo,artifact,true,runId);
-                p.edit().putLong(queuedKey,downloadId).remove(prefix+"auto_v2_retry_at_"+repo).remove(prefix+"auto_error_"+repo).commit();
-                started++;
-            }catch(Exception error){
-                p.edit().putString(prefix+"auto_error_"+repo,
-                        error.getMessage()==null?"Ошибка автосохранения":error.getMessage())
-                        .putLong(prefix+"auto_v2_retry_at_"+repo,System.currentTimeMillis()+AUTO_RETRY_DELAY_MS).apply();
-                break;
-            }
+        }catch(Exception error){
+            String detail=error.getMessage()==null?"Ошибка загрузки ZIP":error.getMessage();
+            if(attempt>=BuildAutoDownloadPolicy.MAX_ATTEMPTS)detail+=". Скачайте вручную из истории.";
+            p.edit().putString(prefix+"auto_error_"+repo,detail).apply();
         }
     }
 

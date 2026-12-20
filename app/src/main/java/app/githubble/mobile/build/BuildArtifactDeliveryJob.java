@@ -40,7 +40,7 @@ public final class BuildArtifactDeliveryJob extends JobService {
                     if(q!=null&&q.moveToFirst()){
                         int state=q.getInt(q.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
                         if(state==DownloadManager.STATUS_SUCCESSFUL||state==DownloadManager.STATUS_FAILED) schedule(c,id);
-                    }
+                    }else if(info.optInt("queue_policy")==4) schedule(c,id);
                 }
             }catch(Exception ignored){}
         }
