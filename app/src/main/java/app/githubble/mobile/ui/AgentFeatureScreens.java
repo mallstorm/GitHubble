@@ -8,7 +8,6 @@ import android.net.Uri;
 import android.widget.*;
 import app.githubble.mobile.agent.*;
 import app.githubble.mobile.memory.MemoryHub;
-import app.githubble.mobile.network.AiNetwork;
 import org.json.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -46,30 +45,9 @@ public final class AgentFeatureScreens {
         SheetDialog d=new SheetDialog.Builder(a).setView(scroll).setPositiveButton("Сохранить",null).setNegativeButton("Отмена",null).create();
         d.setOnShowListener(x->d.getButton(-1).setOnClickListener(v->{if(!current()){d.dismiss();return;}try{String[] values=new String[inputs.length];for(int i=0;i<values.length;i++)values[i]=inputs[i].getText().toString();action.run(values);d.dismiss();}catch(Exception e){error(e);}}));d.show();
     }
-    public void network(){run(()->{
-        LinearLayout body=ui.body("Маршрутизация и DNS",true);JSONObject config=new JSONObject(AiNetwork.settings());
-        ui.note(body,"API и подписки используют общий DNS. Настройки действуют внутри GitHubble.");
-        final Dialog[] d={null};
-        ui.action(body,"Режим DNS",config.optString("mode")+" · "+config.optString("endpoint"),0xFF2863B8,()->{
-            new SheetDialog.Builder(a).setTitle("Режим DNS").setItems(new String[]{"Системный","Smart — автоматический маршрут","DNS over HTTPS","DNS over TLS"},(x,n)->{
-                String mode=new String[]{"system","smart","doh","dot"}[n];
-                if(n<2)run(()->{AiNetwork.save(mode,"");d[0].dismiss();network();});
-                else form("Свой DNS",new String[]{"Endpoint"},new String[]{config.optString("endpoint")},v->{AiNetwork.save(mode,v[0]);d[0].dismiss();network();});
-            }).show();});
-        ui.action(body,"Проверить DNS/TLS/HTTP","Доступность провайдеров и качество маршрутов",0xFF14846C,()->async("Проверка маршрутов",AiNetwork::sweep,()->{d[0].dismiss();network();}));
-        ui.action(body,"Проверить домен","Например auth.openai.com или api.cline.bot",0xFF14846C,()->form("DNS probe",new String[]{"Домен"},new String[]{"api.cline.bot"},v->async("DNS",()->{
-            String result=AiNetwork.probe(v[0]);a.runOnUiThread(()->{if(current())new SheetDialog.Builder(a).setTitle("Результат").setMessage(result).setPositiveButton("ОК",null).show();});},()->{})));
-        JSONObject registry=new JSONObject(AiNetwork.registry());
-        ui.action(body,"Удалённый DNS-реестр",registry.optString("url"),0xFF435B69,()->form("Реестр HTTPS JSON",new String[]{"URL (пусто — отключить)"},new String[]{registry.optString("url")},v->async("Обновление реестра",()->AiNetwork.refreshRegistry(v[0]),()->{d[0].dismiss();network();})));
-        ui.action(body,"Добавить DNS-профиль","DoH/DoT · домены · сервисы",0xFF2863B8,()->form("DNS-профиль",new String[]{"Название","doh или dot","Endpoint","Домены через запятую","Сервисы: openai,gemini,grok,cline…"},new String[]{"Мой DNS","doh","","",""},v->{AiNetwork.addDns(v[0],v[1],v[2],v[3],v[4]);d[0].dismiss();network();}));
-        ui.section(body,"DNS-профили");JSONArray profiles=registry.optJSONArray("profiles");
-        if(profiles!=null)for(int i=0;i<profiles.length();i++){JSONObject p=profiles.getJSONObject(i);
-            ui.action(body,p.optString("name"),p.optString("mode")+" · "+p.optString("endpoint")+"\n"+p.optString("capabilities")+" · "+p.optString("health"),0xFF435B69,()->{
-                if("local".equals(p.optString("source")))new SheetDialog.Builder(a).setTitle(p.optString("name")).setMessage(p.toString())
-                    .setPositiveButton("Удалить профиль",(x,n)->run(()->{AiNetwork.removeDns(p.optString("id"));d[0].dismiss();network();})).setNegativeButton("Закрыть",null).show();
-                else new SheetDialog.Builder(a).setMessage(p.toString()).setPositiveButton("ОК",null).show();});}
-        ui.note(body,registry.optString("error")+"\n"+registry.optString("routes"));d[0]=ui.present(body,true);
-    });}
+    public void network(){
+        if(!a.isFinishing()&&!a.isDestroyed())new DnsRoutingScreen(a,ui,io).show();
+    }
     public void memory(){run(()->{
         LinearLayout body=ui.body("Память",true);final Dialog[] d={null};
         String[] keys={"enabled","auto_learn","cross_chat","episodes","project_scope"};String[] labels={"Память включена","Автообучение — дополнительный запрос к модели","Вспоминать из других чатов","Эпизодическая память","Память проектов"};

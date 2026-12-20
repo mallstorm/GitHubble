@@ -265,13 +265,69 @@ public final class GitHubAgentBridge {
                 .put("accounts", perAccount);
     }
 
+    private static final int LOOKUP_PAGES_PER_ACCOUNT = 3;
+    private static final int REPOSITORY_PAGE_SIZE = 100;
+
+    private static JSONArray repositoryPage(GitHubApiClient api,int page)throws Exception {
+        return api.getArray("https://api.github.com/user/repos?affiliation=owner,collaborator,organization_member&per_page="
+            +REPOSITORY_PAGE_SIZE+"&page="+page+"&sort=full_name");
+    }
+
+    /**
+     * Local metadata lookup only. Qualified names use the exact GitHub endpoint; bare names scan a
+     * small number of authorized inventory pages and retain only exact matches, not the inventory.
+     */
+    GitHubReadLoop.RepositoryMatches lookupRepository(String expected,String target)throws Exception {
+        GitHubReadLoop.RepositoryMatches result=new GitHubReadLoop.RepositoryMatches(target);
+        requireAccount(expected);
+        int slash=target.indexOf('/');
+        String wantedOwner=slash<0?"":target.substring(0,slash);
+        java.util.List<GitHubAccountStore.Account> connected=new java.util.ArrayList<>(accounts.listAccounts());
+        connected.sort(java.util.Comparator.comparingInt(a->a.login.equalsIgnoreCase(wantedOwner)?0:a.active?1:2));
+        for(GitHubAccountStore.Account account:connected){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedException("Запрос отменён");
+            requireAccount(expected);
+            viewAs.set(account.login);
+            try {
+                GitHubApiClient api=scopedApi(expected);
+                if(slash>=0){
+                    JSONObject exact=api.getJsonFresh("https://api.github.com/repos/"+target);
+                    if(result.include(exact)){
+                        requireAccount(expected);
+                        result.incomplete=false; // one verified match completes a qualified lookup
+                        return result;
+                    }
+                }else{
+                    for(int page=1;page<=LOOKUP_PAGES_PER_ACCOUNT;page++){
+                        requireAccount(expected);
+                        JSONArray batch=repositoryPage(api,page);
+                        for(int i=0;i<batch.length();i++)result.include(batch.optJSONObject(i));
+                        if(batch.length()<REPOSITORY_PAGE_SIZE)break;
+                        if(page==LOOKUP_PAGES_PER_ACCOUNT)result.incomplete=true;
+                    }
+                }
+            } catch(GitHubApiClient.SessionChangedException cancelled){
+                throw cancelled;
+            } catch(GitHubApiClient.ApiException failed){
+                if(slash<0||failed.statusCode!=404)result.incomplete=true;
+            } catch(Exception failed){
+                result.incomplete=true;
+            } finally {
+                viewAs.remove();
+            }
+        }
+        if(Thread.currentThread().isInterrupted())throw new InterruptedException("Запрос отменён");
+        requireAccount(expected);
+        return result;
+    }
+
     public JSONObject listAccessibleRepositories(String expected) throws Exception {
         GitHubApiClient api = scopedApi(expected);
         JSONArray result = new JSONArray();
         int pages = 0;
         boolean truncated = false;
         for (int page=1; page<=10; page++) {
-            JSONArray batch=api.getArray("https://api.github.com/user/repos?affiliation=owner,collaborator,organization_member&per_page=100&page="+page+"&sort=full_name");
+            JSONArray batch=repositoryPage(api,page);
             pages++;
             for(int i=0;i<batch.length();i++){
                 JSONObject repo=batch.getJSONObject(i);
@@ -282,7 +338,7 @@ public final class GitHubAgentBridge {
                     .put("permissions",repo.optJSONObject("permissions")==null
                         ?new JSONObject():repo.optJSONObject("permissions")));
             }
-            if(batch.length()<100)break;
+            if(batch.length()<REPOSITORY_PAGE_SIZE)break;
             if(page==10)truncated=true;
         }
         String shown=viewAs.get();
